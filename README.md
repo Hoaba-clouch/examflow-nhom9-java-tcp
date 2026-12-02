@@ -1,6 +1,6 @@
 # ExamFlow — Thi trắc nghiệm TCP
 
-Đồ án Nhóm 9, Đề tài 2: Java Swing → Java TCP Server → SQL Server. Bài thi có10 câu, tối đa30 giây mỗi câu; Server chốt thời hạn, chấm điểm và lưu dữ liệu. Bản hiện tại: **1.3.2**.
+Đồ án Nhóm 9, Đề tài 2: Java Swing → Java TCP Server → SQL Server. Bài thi có10 câu, tối đa30 giây mỗi câu; Server chốt thời hạn, chấm điểm và lưu dữ liệu. Bản hiện tại: **1.3.3**.
 
 ## Tải về và chạy DEMO trên máy mới
 
@@ -40,7 +40,7 @@ SQL ở máy khác được truy cập từ **máy Java Server**. Windows Authen
 
 Nếu Server chưa bật hoặc sai cổng, Client báo lỗi và cho thử lại. Chạy nhiều cửa sổ Client để thử nhiều sinh viên độc lập. Khi chạy trên máy khác hoặc LAN, dùng IP máy Java Server ở màn hình đầu; địa chỉ SQL ở màn hình sau được hiểu từ máy Java Server.
 
-**Giao diện 1.3.2:** nút **Tối / Sáng** ở thanh trên mở vòng tròn đổi màu từ tâm nút; **Xem hiệu ứng** phát lại tiêu đề, thẻ nội dung và sidebar. Navbar có một nền chọn chung co giãn giữa các mục. Các thông số được đối chiếu từ mã CSS/GSAP của Marlo và chuyển sang Swing/Java2D; font được đóng gói sẵn, có bổ sung glyph tiếng Việt. Xem [thông số và nguồn đối chiếu](docs/MOTION.md). Cửa sổ bản mới có hậu tố **Marlo 1.3.2** để phân biệt với bản cũ còn mở.
+**Giao diện 1.3.3:** nút **Tối / Sáng** ở thanh trên mở vòng tròn đổi màu từ tâm nút; **Xem hiệu ứng** phát lại tiêu đề, thẻ nội dung và sidebar theo yêu cầu. Navbar có một nền chọn chung co giãn giữa các mục. Các thông số được đối chiếu từ mã CSS/GSAP của Marlo và chuyển sang Swing/Java2D; font được đóng gói sẵn, có bổ sung glyph tiếng Việt. Xem [thông số và nguồn đối chiếu](docs/MOTION.md). Cửa sổ bản mới có hậu tố **Marlo 1.3.3** để phân biệt với bản cũ còn mở.
 
 Từ bản1.2.2, chữ giữ nguyên cỡ, độ tương phản và cách vẽ khi chuyển động; hiệu ứng trượt theo pixel vật lý thay cho việc thu/phóng hoặc xoay chữ. Hiệu ứng nhấn chỉ co giãn phần nền nút. Ảnh chuyển cảnh và sáng/tối được chụp ở độ phân giải DPI thật của màn hình, tránh ảnh1× bị kéo lớn ở125/150/200%.
 
@@ -52,6 +52,8 @@ Bản1.3.1 sửa chữ của nút đang bị khóa ở giao diện sáng/tối, 
 
 Bản1.3.2 rà soát luồng kết nối/thi và vận hành: giữ kết quả đã nhận trước khi mạng đóng, đồng bộ quy tắc nhập sinh viên, dừng Server an toàn, dọn tài nguyên, sửa sắp xếp bảng điểm/thời gian và tăng thông tin hỗ trợ truy cập. Đã chạy lại toàn bộ10 bộ kiểm tra ứng dụng và3 nhóm SQL thật; chi tiết ở docs/VERIFICATION.md.
 
+Bản1.3.3 giữ nguyên tiêu đề và trang phòng thi khi chuyển giữa các câu trong cùng lượt: sidebar, khung đồng hồ và bảng tiến độ giữ vị trí; chỉ nội dung thời gian/tiến độ được cập nhật. Thẻ câu hỏi mới trượt nhẹ từ6px về0 trong160ms, không mờ dần, thu/phóng hay xuất hiện lần lượt; **Giảm chuyển động** thay thẻ ngay. Thao tác còn nằm trong hàng đợi của câu cũ không thể chọn hoặc nộp câu mới. Dashboard Server có bảng điểm dễ đọc hơn và bộ chọn nguồn dữ liệu bo góc theo màu sáng/tối; thay đổi này chỉ áp dụng cho các thành phần liên quan, giữ bố cục và font Marlo hiện có.
+
 **CHAY_DEMO.cmd** mở Server DEMO và Client để luyện thử không cần CSDL. DEMO được ghi rõ trên giao diện, dữ liệu chỉ ở bộ nhớ và mất khi tắt Server; đây không phải chế độ lưu SQL. Đóng Server đang giữ cổng5000 trước khi mở Server khác cùng cổng.
 
 ## Build và kiểm tra
@@ -62,12 +64,12 @@ Cần **JDK17 trở lên**, lệnh java/javac/jar trong PATH. Máy phát triển
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Test
 ```
 
-Build tạo dist/ExamFlow-client-1.3.2.jar và dist/ExamFlow-server-1.3.2.jar. Các kiểm thử TCP và Swing chạy thật với kho DEMO. Kiểm thử SQL độc lập được mô tả trong docs/VERIFICATION.md.
+Build tạo dist/ExamFlow-client-1.3.3.jar và dist/ExamFlow-server-1.3.3.jar. Các kiểm thử TCP và Swing chạy thật với kho DEMO. Kiểm thử SQL độc lập được mô tả trong docs/VERIFICATION.md.
 
 Để xem log console của Server:
 
 ```powershell
-java '-Dfile.encoding=UTF-8' '-Djava.library.path=lib/native' -cp "dist/ExamFlow-server-1.3.2.jar;lib/*" vn.nhom9.quiz.server.ServerMain --headless --port 5000
+java '-Dfile.encoding=UTF-8' '-Djava.library.path=lib/native' -cp "dist/ExamFlow-server-1.3.3.jar;lib/*" vn.nhom9.quiz.server.ServerMain --headless --port 5000
 ```
 
 Để thay cổng cho dashboard Server:
@@ -119,7 +121,16 @@ Modal hướng dẫn mở và đóng trên cửa sổ Server thật; ảnh GIF g
 
 ![Modal Marlo mở và đóng — bản1.3.1](docs/screenshots/17-modal-1.3.1-light.gif)
 
-Bộ kiểm thử gồm TCP, vòng đời kết nối, Swing, xuất hiện, navbar, sáng/tối, modal mở/đóng và đối chiếu pixel chữ đang chuyển động với chữ đứng yên ở100/125/150/200% DPI. Ba nhóm SQL thật đã được chạy lại ngày02/12/2026. Chi tiết và giới hạn xác nhận ở [VERIFICATION.md](docs/VERIFICATION.md).
+Phòng thi bản1.3.3: ảnh UI QA được cắt từ cửa sổ Client của lượt DEMO qua TCP thật, tại câu2; giữ nguyên pixel gốc và bỏ vùng địa chỉ kết nối. Tiêu đề và khung đồng hồ giữ nguyên khi thẻ câu hỏi thay đổi. Ảnh tĩnh kiểm tra bố cục; thời lượng và phạm vi chuyển động được kiểm tra riêng bằng `QuestionTransitionChecks`.
+
+![Câu2 với tiêu đề và khung đồng hồ cố định — bản1.3.3](docs/screenshots/21-question-transition.png)
+
+Hai ảnh dưới là **UI QA**: bảng dùng hai dòng kết quả giả do fixture tạo để kiểm tra trình bày, không phải dữ liệu sinh viên hay bằng chứng lưu SQL. Bộ chọn nguồn dữ liệu cũng được chụp khi Server chưa khởi động; ảnh không xác nhận kết nối SQL.
+
+![Trích bảng kết quả tối với hai dòng dữ liệu UI QA — bản1.3.3](docs/screenshots/19-server-table-dark.png)
+![Bộ chọn SQL Server hoặc DEMO ở giao diện sáng — UI QA bản1.3.3](docs/screenshots/20-source-selector-light.png)
+
+Bộ kiểm thử gồm TCP, vòng đời kết nối, Swing, xuất hiện, navbar, sáng/tối, modal mở/đóng, chuyển câu và đối chiếu pixel chữ đang chuyển động với chữ đứng yên ở100/125/150/200% DPI. Kiểm tra chuyển câu còn bao gồm bỏ qua, nộp đáp án, hết30giây do Server chốt, giảm chuyển động và thao tác cũ trong hàng đợi. Ba nhóm SQL thật của bản1.3.2 đã được chạy lại ngày02/12/2026. Chi tiết và giới hạn xác nhận ở [VERIFICATION.md](docs/VERIFICATION.md).
 
 Đóng gói source, thư viện, script, tài liệu và JAR thành release/ExamFlow-Nhom9.zip:
 
@@ -133,7 +144,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package.ps1
 - Server là bên chốt hạn và điểm; Client không nhận khóa đáp án trước khi kết thúc bài.
 - Lưu danh sách câu hỏi tại đầu lượt và cập nhật sau từng câu. Ngắt kết nối bình thường đánh dấu gián đoạn; chưa hỗ trợ tiếp tục bài cũ. Mất điện/tắt cưỡng bức tiến trình có thể để lại IN_PROGRESS cần đối soát.
 - Dashboard hiển thị các phiên và kết quả của tiến trình Server hiện tại; lịch sử lâu dài nằm trong SQL Server, không giả lập lịch sử sau khi khởi động lại.
-- Hiệu ứng gồm tiêu đề hiện từng ký tự, thẻ xuất hiện lần lượt, chuyển trang, navbar co giãn, phản hồi nhấn nút và đổi sáng/tối lan tròn450ms. Có tùy chọn giảm chuyển động; việc phát hiệu ứng không đặt lại câu hỏi hoặc thời hạn thi.
+- Hiệu ứng gồm tiêu đề hiện từng ký tự, thẻ xuất hiện lần lượt khi vào trang, chuyển trang, navbar co giãn, phản hồi nhấn nút và đổi sáng/tối lan tròn450ms. Khi sang câu tiếp theo, chỉ thẻ câu hỏi trượt nhẹ6px/160ms; không phát lại tiêu đề hoặc chuyển cả trang. Có tùy chọn giảm chuyển động; việc phát hiệu ứng không đặt lại câu hỏi hoặc thời hạn thi.
 - Kết nối JDBC bật mã hóa. Kênh Socket Client–Java Server ở bản này chưa có TLS; chỉ dùng dữ liệu/tài khoản thực hành trong môi trường tin cậy. TLS/JSSE là mốc mở rộng, không tuyên bố đã triển khai.
 - Báo cáo PDF, slide PPTX và video thuyết trình chưa phải các file đã tạo; docs/BAO_VE.md là tài liệu kỹ thuật và kịch bản để chuẩn bị các sản phẩm đó.
 

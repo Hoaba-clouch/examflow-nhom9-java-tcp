@@ -28,6 +28,26 @@ Kiểm chứng chuyển động dùng cửa sổ Swing thật và ảnh nhiều 
 
 Khác biệt đã sửa so với phiên bản đầu: bản đầu chỉ fade cả trang trong380ms và có thể chạy xong trước khi cửa sổ xuất hiện. Bản cập nhật chờ cửa sổ thật sự hiển thị và áp dụng chuyển động riêng cho từng thành phần.
 
+## Chuyển câu trong cùng lượt thi — bản1.3.3
+
+Khi vào phòng thi lần đầu, trang vẫn dùng hiệu ứng xuất hiện hiện có. Khi Server gửi câu tiếp theo trong cùng lượt, Client giữ nguyên đối tượng trang, tiêu đề phía trên, sidebar, đồng hồ và khung tiến độ; không phát lại chữ tiêu đề, hiệu ứng sidebar hay chuyển cả trang. Số giây và trạng thái tiến độ vẫn cập nhật trực tiếp theo câu đang thi; việc giữ khung không làm dừng hoặc đặt lại thời hạn do Server cấp.
+
+`QuestionTransition` chỉ dịch thẻ câu hỏi mới từ6px về0 trong160ms theo đường cong cubic-out. Thẻ dùng chữ ở cỡ và độ đậm gốc; không fade, scale hoặc stagger. Phần dịch chuyển được làm tròn theo pixel thiết bị qua `MotionRendering.translate`, còn nội dung được vẽ bằng `MotionRendering.paintLive` để giữ bảo vệ bộ đệm lồng nhau. Khi bật **Giảm chuyển động**, câu mới hiện ngay. Timer chuyển thẻ dừng khi hoàn tất, bị thay thế, bị ẩn hoặc cửa sổ đóng.
+
+Các nút chọn đáp án, bỏ qua và xác nhận chỉ xử lý khi vẫn thuộc đúng câu đang hiển thị. Nhờ đó, một ActionEvent đã nằm trong hàng đợi của thẻ cũ không thể tác động tới câu mới sau khi Server chuyển câu hoặc hết giờ. Hiệu ứng của nút **Xem hiệu ứng** vẫn là thao tác phát lại chủ động của người dùng, không phải hành vi tự chạy giữa hai câu.
+
+`QuestionTransitionChecks` kiểm tra riêng lớp chuyển thẻ, pixel chữ tiếng Việt ở100/125/150/200% DPI và luồng DEMO TCP thật đủ10câu/30giây, gồm bỏ qua, nộp, hết giờ, giảm chuyển động, chuyển nhanh và đóng cửa sổ. Nhóm `--stale` mô phỏng các listener cũ đã xếp hàng bằng cửa sổ Swing chưa hiển thị; nhóm này không tạo Robot, kết nối TCP hoặc kết quả SQL. Việc đối chiếu nhiều DPI là dựng hình ở các tỉ lệ thiết bị, không phải đổi cấu hình bốn màn hình Windows vật lý.
+
+Trong chuỗi12 ảnh native qua câu2, pixel của tiêu đề, sidebar và nhãn đồng hồ giữ nguyên; khung đồng hồ/tiến độ giữ cùng vị trí và đối tượng. Ảnh dưới cắt từ lượt UI QA DEMO TCP thật, giữ pixel gốc và loại vùng địa chỉ kết nối. Đây là ảnh kiểm tra bố cục; các kiểm tra thời gian và chuỗi khung hình nằm trong `.build/question-transition-evidence`.
+
+![Phòng thi ở câu2, tiêu đề và khung đồng hồ giữ nguyên — bản1.3.3](screenshots/21-question-transition.png)
+
+## Phạm vi chỉnh bảng và bộ chọn nguồn — bản1.3.3
+
+Bảng phiên/kết quả trên Server giữ mô hình JTable và cách sắp xếp điểm/thời gian theo dữ liệu có kiểu; chỉ chỉnh phần hiển thị: hàng46px, header bo góc, khoảng đệm ô, màu hàng xen kẽ nhẹ và nhãn điểm. `SourceComboBox` giữ hành vi bàn phím, focus và popup của JComboBox, bổ sung khung bo góc, chevron và dấu chọn theo token màu sáng/tối. Các thay đổi áp dụng cục bộ cho bảng và bộ chọn nguồn, không đổi họ font Marlo, bố cục trang hoặc thời hạn bài thi.
+
+Ảnh UI QA của bảng dùng dữ liệu giả trong fixture; ảnh popup không có kết nối SQL. Không dùng các ảnh này làm bằng chứng lưu bền. Xem ảnh trích và chú thích trong [README](../README.md#xem-giao-diện).
+
 ## Giữ độ nét của chữ khi chuyển động
 
 Bảng trên ghi thông số gốc của Marlo. Theo yêu cầu ưu tiên chữ rõ nét, bản Java đã điều chỉnh cách dựng hình: giữ nguyên kích thước chữ và độ đậm trong lúc thẻ, sidebar và thanh trên trượt vào; không thu/phóng hoặc làm mờ cả cây thành phần chứa chữ. Nút nhấn chỉ co giãn phần nền, nhãn và icon vẫn được vẽ ở kích thước gốc. Tiêu đề vẫn hiện từng ký tự theo mặt nạ và nhịp850ms/cách22ms, nhưng bỏ phép xoay chữ và vẽ bằng glyph font thay vì tô đường viền hình học của glyph.

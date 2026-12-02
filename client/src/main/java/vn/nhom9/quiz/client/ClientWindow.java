@@ -39,12 +39,16 @@ public final class ClientWindow extends JFrame {
     private javax.swing.Timer questionTimer,resultTimer;
     private ClockDial clock;
     private OptionButton[] options;
+    private JPanel examPage,examDots;
+    private QuestionTransition examQuestion;
+    private RoundedPanel examProgressCard;
+    private JLabel examProgress;
     private long questionStartedNanos,initialRemainingMillis;
     private final BitSet answered=new BitSet();
     private final BitSet skipped=new BitSet();
 
     public ClientWindow(){
-        super("ExamFlow — Thi trắc nghiệm TCP | Nhóm 9 | Marlo 1.3.2");
+        super("ExamFlow — Thi trắc nghiệm TCP | Nhóm 9 | Marlo 1.3.3");
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         setMinimumSize(new Dimension(1040,720));setSize(1320,880);setLocationRelativeTo(null);
         addWindowListener(new WindowAdapter(){public void windowClosing(WindowEvent e){requestClose();}public void windowOpened(WindowEvent e){SwingUtilities.invokeLater(ClientWindow.this::replayAnimations);}});
@@ -153,19 +157,51 @@ public final class ClientWindow extends JFrame {
     }
 
     private void showQuestion(QuestionEvent question){
+        boolean continuing=screen==Screen.EXAM&&currentQuestion!=null
+                &&currentQuestion.attemptId().equals(question.attemptId())&&examQuestion!=null;
+        stopQuestionTimer();
+        if(continuing){content.finish();examQuestion.finish();}
         currentQuestion=question;selectedOption="";submitQuestion=-1;busy=false;
-        JPanel page=page("PHÒNG THI / "+("DEMO".equals(storageMode)?"LUYỆN THỬ DEMO":"ĐANG GHI NHẬN KẾT QUẢ"),"Tập trung vào câu hỏi hiện tại.","Lựa chọn phương án phù hợp nhất, sau đó xác nhận để chuyển câu.");
-        JPanel columns=twoColumns(0.74,0.26);
+        if(!continuing){
+            examPage=page("PHÒNG THI / "+("DEMO".equals(storageMode)?"LUYỆN THỬ DEMO":"ĐANG GHI NHẬN KẾT QUẢ"),"Tập trung vào câu hỏi hiện tại.","Lựa chọn phương án phù hợp nhất, sau đó xác nhận để chuyển câu.");
+            examPage.setName("exam-page");
+            JPanel columns=twoColumns(0.74,0.26);
+            examQuestion=new QuestionTransition();examQuestion.setName("exam-question-transition");
+            addGrid(columns,examQuestion,0,0.74);
+            examProgressCard=buildExamProgress();examProgressCard.setName("exam-progress-card");
+            addGrid(columns,examProgressCard,1,0.26);examPage.add(columns);
+        }
+        examQuestion.replace(buildQuestionCard(question),continuing);
+        updateExamProgress(question);
+        if(!continuing)setScreen(Screen.EXAM,examPage);
+        getRootPane().setDefaultButton(primary);
+        long initial=question.deadlineEpochMillis()-System.currentTimeMillis();long duration=question.durationSeconds()*1000L;if(initial>duration+5000||initial< -5000)initial=duration;initialRemainingMillis=Math.max(0,Math.min(duration,initial));questionStartedNanos=System.nanoTime();
+        questionTimer=new javax.swing.Timer(80,e->tick());questionTimer.start();tick();if(preview){primary.setEnabled(false);skip.setEnabled(false);}
+    }
+
+    private RoundedPanel buildQuestionCard(QuestionEvent question){
         RoundedPanel questionCard=card(Theme.CARD,22);questionCard.setBorder(new EmptyBorder(25,27,24,27));JPanel body=new JPanel(new BorderLayout(0,17));body.setOpaque(false);
         JPanel questionTop=Theme.column();JPanel markers=new JPanel(new BorderLayout());markers.setOpaque(false);markers.add(pill("CÂU "+String.format("%02d",question.number())+" / "+question.total(),Theme.PEACH,Theme.INK),BorderLayout.WEST);markers.add(Theme.label("CHỌN MỘT ĐÁP ÁN",10,Theme.MUTED,true),BorderLayout.EAST);questionTop.add(markers);questionTop.add(Box.createVerticalStrut(19));
         JLabel wording=paragraph(Theme.html(question.question().text()),21,Theme.INK);wording.setFont(Theme.font(21,Font.BOLD));questionTop.add(wording);body.add(questionTop,BorderLayout.NORTH);
         JPanel answers=new JPanel(new GridLayout(4,1,0,11));answers.setOpaque(false);options=new OptionButton[4];
-        for(int i=0;i<4;i++){final int index=i;OptionButton option=new OptionButton(String.valueOf((char)('A'+i)),question.question().options().get(i));option.addActionListener(e->{if(submitQuestion==question.question().id())return;selectedOption=String.valueOf((char)('A'+index));for(int j=0;j<4;j++)options[j].selected(j==index);primary.setEnabled(remainingMillis()>0&&!preview);setStatus("Đã chọn phương án "+selectedOption+". Nhấn xác nhận để nộp.",false);});options[i]=option;answers.add(option);}body.add(answers,BorderLayout.CENTER);
-        JPanel footer=Theme.column();status=message("Chọn một phương án để tiếp tục.",false);footer.add(status);footer.add(Box.createVerticalStrut(12));JPanel actions=new JPanel(new BorderLayout(12,0));actions.setOpaque(false);skip=ActionButton.secondary("Bỏ qua câu này");skip.setPreferredSize(new Dimension(155,46));skip.addActionListener(e->submitAnswer(""));primary=ActionButton.primary("Xác nhận đáp án   →");primary.setMinimumSize(new Dimension(140,46));primary.setEnabled(false);primary.addActionListener(e->submitAnswer(selectedOption));actions.add(skip,BorderLayout.WEST);actions.add(primary,BorderLayout.CENTER);footer.add(actions);body.add(footer,BorderLayout.SOUTH);questionCard.add(body);addGrid(columns,questionCard,0,0.74);
+        for(int i=0;i<4;i++){final int index=i;OptionButton option=new OptionButton(String.valueOf((char)('A'+i)),question.question().options().get(i));option.addActionListener(e->{if(currentQuestion!=question||submitQuestion==question.question().id()||remainingMillis()<=0)return;selectedOption=String.valueOf((char)('A'+index));for(int j=0;j<4;j++)options[j].selected(j==index);primary.setEnabled(remainingMillis()>0&&!preview);setStatus("Đã chọn phương án "+selectedOption+". Nhấn xác nhận để nộp.",false);});options[i]=option;answers.add(option);}body.add(answers,BorderLayout.CENTER);
+        JPanel footer=Theme.column();status=message("Chọn một phương án để tiếp tục.",false);footer.add(status);footer.add(Box.createVerticalStrut(12));JPanel actions=new JPanel(new BorderLayout(12,0));actions.setOpaque(false);skip=ActionButton.secondary("Bỏ qua câu này");skip.setPreferredSize(new Dimension(155,46));skip.addActionListener(e->{if(currentQuestion==question)submitAnswer("");});primary=ActionButton.primary("Xác nhận đáp án   →");primary.setMinimumSize(new Dimension(140,46));primary.setEnabled(false);primary.addActionListener(e->{if(currentQuestion==question)submitAnswer(selectedOption);});actions.add(skip,BorderLayout.WEST);actions.add(primary,BorderLayout.CENTER);footer.add(actions);body.add(footer,BorderLayout.SOUTH);questionCard.add(body);return questionCard;
+    }
+
+    private RoundedPanel buildExamProgress(){
         RoundedPanel progressCard=card(Theme.CARD,22);progressCard.setBorder(new EmptyBorder(22,16,20,16));JPanel progress=Theme.column();JLabel timeTitle=Theme.label("THỜI GIAN CÒN LẠI",10,Theme.MUTED,true);timeTitle.setHorizontalAlignment(SwingConstants.CENTER);timeTitle.setMaximumSize(new Dimension(Integer.MAX_VALUE,20));progress.add(timeTitle);progress.add(Box.createVerticalStrut(9));clock=new ClockDial();clock.setAlignmentX(Component.CENTER_ALIGNMENT);progress.add(clock);progress.add(Box.createVerticalStrut(19));JLabel process=Theme.label("Tiến độ bài thi",13,Theme.INK,true);process.setHorizontalAlignment(SwingConstants.CENTER);process.setMaximumSize(new Dimension(Integer.MAX_VALUE,24));progress.add(process);progress.add(Box.createVerticalStrut(14));
-        JPanel dots=new JPanel(new GridLayout(2,5,6,8));dots.setOpaque(false);dots.setMaximumSize(new Dimension(200,72));for(int i=1;i<=question.total();i++){Color fill=i==question.number()?Theme.ACCENT:(answered.get(i)?Theme.INK:Theme.WELL);JLabel dot=new JLabel(String.valueOf(i),SwingConstants.CENTER);dot.setFont(Theme.font(12,Font.BOLD));dot.setForeground(answered.get(i)?Theme.CARD:Theme.INK);RoundedPanel holder=new RoundedPanel(fill,9);holder.setPreferredSize(new Dimension(32,32));holder.add(dot);dots.add(holder);}JPanel dotsWrap=new JPanel(new FlowLayout(FlowLayout.CENTER,0,0));dotsWrap.setOpaque(false);dotsWrap.add(dots);dotsWrap.setMaximumSize(new Dimension(Integer.MAX_VALUE,72));progress.add(dotsWrap);progress.add(Box.createVerticalStrut(20));progress.add(paragraph("<b>"+(question.number()-1)+"</b> / "+question.total()+" câu đã chốt",12,Theme.MUTED));progress.add(Box.createVerticalStrut(20));progress.add(paragraph("Đồng hồ hiển thị thời gian ước tính.<br>Server quyết định thời hạn nộp.",11,Theme.MUTED));progress.add(Box.createVerticalGlue());progress.add(Box.createVerticalStrut(18));progress.add(pill("DEMO".equals(storageMode)?"DỮ LIỆU LUYỆN THỬ":"KẾT NỐI TCP ĐANG HOẠT ĐỘNG",Theme.PEACH,Theme.INK));progressCard.add(progress);addGrid(columns,progressCard,1,0.26);page.add(columns);setScreen(Screen.EXAM,page);getRootPane().setDefaultButton(primary);
-        long initial=question.deadlineEpochMillis()-System.currentTimeMillis();long duration=question.durationSeconds()*1000L;if(initial>duration+5000||initial< -5000)initial=duration;initialRemainingMillis=Math.max(0,Math.min(duration,initial));questionStartedNanos=System.nanoTime();
-        questionTimer=new javax.swing.Timer(80,e->tick());questionTimer.start();tick();if(preview){primary.setEnabled(false);skip.setEnabled(false);}
+        examDots=new JPanel(new GridLayout(2,5,6,8));examDots.setName("exam-progress-dots");examDots.setOpaque(false);examDots.setMaximumSize(new Dimension(200,72));JPanel dotsWrap=new JPanel(new FlowLayout(FlowLayout.CENTER,0,0));dotsWrap.setOpaque(false);dotsWrap.add(examDots);dotsWrap.setMaximumSize(new Dimension(Integer.MAX_VALUE,72));progress.add(dotsWrap);progress.add(Box.createVerticalStrut(20));examProgress=paragraph("",12,Theme.MUTED);progress.add(examProgress);progress.add(Box.createVerticalStrut(20));progress.add(paragraph("Đồng hồ hiển thị thời gian ước tính.<br>Server quyết định thời hạn nộp.",11,Theme.MUTED));progress.add(Box.createVerticalGlue());progress.add(Box.createVerticalStrut(18));progress.add(pill("DEMO".equals(storageMode)?"DỮ LIỆU LUYỆN THỬ":"KẾT NỐI TCP ĐANG HOẠT ĐỘNG",Theme.PEACH,Theme.INK));progressCard.add(progress);return progressCard;
+    }
+
+    private void updateExamProgress(QuestionEvent question){
+        examDots.removeAll();
+        for(int i=1;i<=question.total();i++){
+            Color fill=i==question.number()?Theme.ACCENT:(answered.get(i)?Theme.INK:Theme.WELL);
+            JLabel dot=new JLabel(String.valueOf(i),SwingConstants.CENTER);dot.setFont(Theme.font(12,Font.BOLD));dot.setForeground(answered.get(i)?Theme.CARD:Theme.INK);
+            RoundedPanel holder=new RoundedPanel(fill,9);holder.setPreferredSize(new Dimension(32,32));holder.add(dot);examDots.add(holder);
+        }
+        examProgress.setText("<html><b>"+(question.number()-1)+"</b> / "+question.total()+" câu đã chốt</html>");
+        examDots.revalidate();examProgressCard.revalidate();examProgressCard.repaint();
     }
 
     private void showResult(ExamResult result){
@@ -328,9 +364,9 @@ public final class ClientWindow extends JFrame {
             if(children.length>1)children[1].setBounds(left+16,0,width-left,parent.getHeight());
         }
     }
-    public void finishAnimations(){MotionPanel.finishAll(getContentPane());navigation.finish();}
+    public void finishAnimations(){if(examQuestion!=null)examQuestion.finish();MotionPanel.finishAll(getContentPane());navigation.finish();}
     /** Replays appearance only; socket, candidate and authoritative exam deadline are untouched. */
-    public void replayAnimations(){MotionPanel.replayAll(getContentPane());navigation.replayPill();}
+    public void replayAnimations(){if(examQuestion!=null)examQuestion.finish();MotionPanel.replayAll(getContentPane());navigation.replayPill();}
 
     private static JLabel message(String text,boolean error){JLabel label=paragraph(Theme.html(text),12,error?Theme.BAD:Theme.MUTED);label.setMaximumSize(new Dimension(Integer.MAX_VALUE,46));label.setPreferredSize(new Dimension(300,36));return label;}
     private static JPanel fieldBlock(String title,JTextField field){JPanel panel=Theme.column();panel.setAlignmentX(Component.LEFT_ALIGNMENT);JLabel label=Theme.label(title,12,Theme.INK,true);label.setLabelFor(field);panel.add(label);panel.add(Box.createVerticalStrut(7));field.setAlignmentX(Component.LEFT_ALIGNMENT);panel.add(field);panel.setMaximumSize(new Dimension(Integer.MAX_VALUE,73));return panel;}

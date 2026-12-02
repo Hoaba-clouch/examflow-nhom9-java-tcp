@@ -6,6 +6,7 @@ import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
 import javax.imageio.ImageIO;
 import java.awt.*;
 import java.awt.event.*;
@@ -24,7 +25,7 @@ public final class ServerWindow extends JFrame {
     private volatile ExamServer server;
     private final int seconds;
     private final JTextField port=Theme.field("5000");
-    private final JComboBox<String> mode=new JComboBox<>(new String[]{"SQL Server · dữ liệu thật","DEMO · chỉ trong bộ nhớ"});
+    private final JComboBox<String> mode=new SourceComboBox("SQL Server · dữ liệu thật","DEMO · chỉ trong bộ nhớ");
     private final ActionButton start=ActionButton.primary("Khởi động");
     private final ActionButton stop=ActionButton.secondary("Dừng Server");
     private final JLabel badge=dynamicLabel("CHƯA KHỞI ĐỘNG",11,Theme.MUTED,true);
@@ -53,7 +54,7 @@ public final class ServerWindow extends JFrame {
     private JCheckBox reducedMotionBox;
 
     public ServerWindow(int initialPort,boolean demo,int seconds){
-        super("ExamFlow — Máy chủ thi trắc nghiệm TCP | Nhóm 9 | Marlo 1.3.2");
+        super("ExamFlow — Máy chủ thi trắc nghiệm TCP | Nhóm 9 | Marlo 1.3.3");
         this.seconds=seconds;
         liveBadge.setIcon(new Icon(){
             public int getIconWidth(){return 8;}
@@ -119,10 +120,9 @@ public final class ServerWindow extends JFrame {
         RoundedPanel card=new RoundedPanel(Theme.CARD,22);card.setBorder(new EmptyBorder(18,20,16,20));
         JPanel body=new JPanel(new BorderLayout(0,11));body.setOpaque(false);
         JPanel row=new JPanel(new GridBagLayout());row.setOpaque(false);
-        port.setPreferredSize(new Dimension(90,43));port.setDisabledTextColor(Theme.MUTED);mode.setPreferredSize(new Dimension(205,43));mode.setBackground(Theme.PANEL);mode.setForeground(Theme.INK);mode.setFont(Theme.font(12,Font.PLAIN));
-        mode.setRenderer(new DefaultListCellRenderer(){@Override public Component getListCellRendererComponent(JList<?> list,Object value,int index,boolean selected,boolean focused){super.getListCellRendererComponent(list,value,index,selected,focused);if(!mode.isEnabled())setForeground(Theme.MUTED);return this;}});
+        port.setPreferredSize(new Dimension(90,46));port.setDisabledTextColor(Theme.MUTED);mode.setPreferredSize(new Dimension(205,46));
         put(row,labeled("CỔNG TCP",port),0,0.18);put(row,labeled("NGUỒN DỮ LIỆU",mode),1,0.39);
-        start.setPreferredSize(new Dimension(130,43));stop.setPreferredSize(new Dimension(125,43));put(row,labeled(" ",start),2,0.23);put(row,labeled(" ",stop),3,0.20);
+        start.setPreferredSize(new Dimension(130,46));stop.setPreferredSize(new Dimension(125,46));put(row,labeled(" ",start),2,0.23);put(row,labeled(" ",stop),3,0.20);
         body.add(row,BorderLayout.NORTH);body.add(inlineStatus,BorderLayout.SOUTH);card.add(body);card.setMaximumSize(new Dimension(Integer.MAX_VALUE,122));return card;
     }
     private static void put(JPanel row,Component child,int column,double weight){GridBagConstraints c=new GridBagConstraints();c.gridx=column;c.gridy=0;c.weightx=weight;c.fill=GridBagConstraints.HORIZONTAL;c.insets=new Insets(0,column==0?0:12,0,0);row.add(child,c);}
@@ -142,19 +142,46 @@ public final class ServerWindow extends JFrame {
     }
     private static JComponent footer(){JPanel p=new JPanel(new BorderLayout());p.setOpaque(false);p.add(Theme.label("EXAMFLOW  /  NHÓM 09",9,Theme.MUTED,true));p.add(Theme.label("10 câu hỏi · Chấm điểm tại Server · Ghi từng câu trả lời",10,Theme.MUTED,false),BorderLayout.EAST);return p;}
     private static JPanel empty(String title,String subtitle){JPanel p=new JPanel(new GridBagLayout());p.setOpaque(false);JPanel words=Theme.column();JLabel mark=Theme.label("—",28,new Color(0xC2C4CA),false);mark.setAlignmentX(Component.CENTER_ALIGNMENT);words.add(mark);words.add(Box.createVerticalStrut(4));words.add(Theme.label(title,17,Theme.INK,true));words.add(Box.createVerticalStrut(5));words.add(Theme.label(subtitle,11,Theme.MUTED,false));p.add(words);return p;}
-    private static JScrollPane scroll(JComponent component){JScrollPane pane=new JScrollPane(component);if(component instanceof JTable table)pane.setColumnHeaderView(table.getTableHeader());pane.setBorder(null);pane.setOpaque(false);pane.getViewport().setBackground(Theme.CARD);pane.getVerticalScrollBar().setUnitIncrement(22);return pane;}
+    private static JScrollPane scroll(JComponent component){JScrollPane pane=new JScrollPane(component);if(component instanceof JTable table){pane.setColumnHeaderView(table.getTableHeader());pane.getColumnHeader().setOpaque(false);}pane.setBorder(new EmptyBorder(0,0,0,0));pane.setViewportBorder(null);pane.setOpaque(false);pane.setBackground(Theme.CARD);pane.getViewport().setBackground(Theme.CARD);pane.getVerticalScrollBar().setUnitIncrement(22);return pane;}
     private static DefaultTableModel model(String...columns){return model(null,columns);}
     private static DefaultTableModel model(Class<?>[] types,String...columns){return new DefaultTableModel(columns,0){@Override public boolean isCellEditable(int row,int column){return false;}@Override public Class<?> getColumnClass(int column){return types==null?Object.class:types[column];}};}
     private static JTable table(DefaultTableModel model,int[] widths){
-        JTable table=new JTable(model);table.setRowHeight(42);table.setFont(Theme.font(12,Font.PLAIN));table.setForeground(Theme.INK);table.setBackground(Theme.CARD);table.setShowGrid(false);table.setIntercellSpacing(new Dimension(0,0));table.setSelectionBackground(Theme.PEACH);table.setSelectionForeground(Theme.INK);table.setFillsViewportHeight(true);table.setAutoCreateRowSorter(true);table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        table.getTableHeader().setPreferredSize(new Dimension(600,37));table.getTableHeader().setFont(Theme.font(11,Font.BOLD));table.getTableHeader().setBackground(Theme.WELL);table.getTableHeader().setForeground(Theme.MUTED);table.getTableHeader().setReorderingAllowed(false);
+        JTable table=new JTable(model);table.setRowHeight(46);table.setFont(Theme.mediumFont(12.5f));table.setForeground(Theme.INK);table.setBackground(Theme.CARD);table.setShowGrid(false);table.setIntercellSpacing(new Dimension(0,0));table.setSelectionBackground(Theme.PEACH);table.setSelectionForeground(Theme.INK);table.setFillsViewportHeight(true);table.setAutoCreateRowSorter(true);table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        JTableHeader header=new JTableHeader(table.getColumnModel()) {
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g=(Graphics2D)graphics.create();Theme.quality(g);g.setColor(Theme.WELL);
+                g.fillRoundRect(0,0,getWidth(),getHeight(),16,16);g.setColor(Theme.LINE);
+                g.drawLine(10,getHeight()-1,getWidth()-11,getHeight()-1);g.dispose();super.paintComponent(graphics);
+            }
+        };
+        header.setOpaque(false);header.setPreferredSize(new Dimension(600,40));header.setFont(Theme.semiboldFont(11.5f));header.setBackground(Theme.WELL);header.setForeground(Theme.MUTED);header.setReorderingAllowed(false);
+        header.setDefaultRenderer(new DefaultTableCellRenderer() {
+            {putClientProperty("html.disable",Boolean.TRUE);setOpaque(false);}
+            @Override public Component getTableCellRendererComponent(JTable t,Object value,boolean selected,boolean focused,int row,int column) {
+                super.getTableCellRendererComponent(t,value,false,false,row,column);setOpaque(false);setFont(header.getFont());setForeground(Theme.MUTED);
+                setHorizontalAlignment(centeredColumn(t,column)?CENTER:LEFT);setBorder(new EmptyBorder(0,12,0,12));setIcon(null);
+                if(t.getRowSorter()!=null&&!t.getRowSorter().getSortKeys().isEmpty()) {
+                    RowSorter.SortKey key=t.getRowSorter().getSortKeys().get(0);
+                    if(key.getColumn()==t.convertColumnIndexToModel(column)&&key.getSortOrder()!=SortOrder.UNSORTED)setIcon(sortIcon(key.getSortOrder()));
+                }
+                setHorizontalTextPosition(LEFT);setIconTextGap(5);return this;
+            }
+        });table.setTableHeader(header);
         DefaultTableCellRenderer renderer=new DefaultTableCellRenderer(){
-            {putClientProperty("html.disable",Boolean.TRUE);}
-            @Override public Component getTableCellRendererComponent(JTable t,Object value,boolean selected,boolean focused,int row,int column){Object displayed=value instanceof Double number?String.format(Locale.ROOT,"%.1f",number):value instanceof Instant time?time.atZone(ZoneId.of("Asia/Bangkok")).format(RESULT_TIME):value;super.getTableCellRendererComponent(t,displayed,selected,focused,row,column);setBorder(new EmptyBorder(0,10,0,8));setBackground(selected?Theme.PEACH:row%2==0?Theme.CARD:Theme.resolve(new Color(0xEEEEF0)));setForeground(Theme.INK);setToolTipText(displayed==null?null:"<html>"+Theme.html(displayed.toString())+"</html>");return this;}
+            private boolean score,focus,selection;
+            {putClientProperty("html.disable",Boolean.TRUE);setOpaque(false);}
+            @Override public Component getTableCellRendererComponent(JTable t,Object value,boolean selected,boolean focused,int row,int column){Object displayed=value instanceof Double number?String.format(Locale.ROOT,"%.1f",number):value instanceof Instant time?time.atZone(ZoneId.of("Asia/Bangkok")).format(RESULT_TIME):value;super.getTableCellRendererComponent(t,displayed,selected,focused,row,column);score=value instanceof Double;focus=focused;selection=selected;setOpaque(false);setFont(score?Theme.semiboldFont(14):Theme.mediumFont(value instanceof Number?13:12.5f));setHorizontalAlignment(centeredColumn(t,column)?CENTER:LEFT);setBorder(new EmptyBorder(0,12,0,12));setBackground(selected?Theme.PEACH:row%2==0?Theme.CARD:Theme.blend(Theme.CARD,Theme.WELL,.45f));setForeground(Theme.INK);setToolTipText(displayed==null?null:"<html>"+Theme.html(displayed.toString())+"</html>");return this;}
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g=(Graphics2D)graphics.create();Theme.quality(g);g.setColor(getBackground());g.fillRect(0,0,getWidth(),getHeight());
+                if(score){int width=Math.min(50,getWidth()-8);g.setColor(selection?Theme.blend(Theme.PEACH,Theme.CARD,.3f):Theme.ACCENT_SOFT);g.fillRoundRect((getWidth()-width)/2,(getHeight()-27)/2,width,27,14,14);}
+                if(focus){g.setColor(Theme.ACCENT);g.drawRoundRect(3,3,getWidth()-7,getHeight()-7,8,8);}g.dispose();super.paintComponent(graphics);
+            }
         };
         table.setDefaultRenderer(Object.class,renderer);table.setDefaultRenderer(Number.class,renderer);table.setDefaultRenderer(Double.class,renderer);
         for(int i=0;i<widths.length;i++){table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);table.getColumnModel().getColumn(i).setMinWidth(i==1?100:55);}return table;
     }
+    private static boolean centeredColumn(JTable table,int column){Class<?> type=table.getModel().getColumnClass(table.convertColumnIndexToModel(column));return Number.class.isAssignableFrom(type)||type==Instant.class||(table.getColumnCount()==5&&table.convertColumnIndexToModel(column)==4);}
+    private static Icon sortIcon(SortOrder order){return new Icon(){public int getIconWidth(){return 8;}public int getIconHeight(){return 10;}public void paintIcon(Component component,Graphics graphics,int x,int y){Graphics2D g=(Graphics2D)graphics.create();Theme.quality(g);g.setColor(Theme.ACCENT_TEXT);g.setStroke(new BasicStroke(1.4f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));int direction=order==SortOrder.ASCENDING?-1:1;g.drawLine(x+1,y+5-direction*2,x+4,y+5+direction*2);g.drawLine(x+4,y+5+direction*2,x+7,y+5-direction*2);g.dispose();}};}
     private void selectPage(int selected){
         int direction=selected>=currentPage?1:-1;
         motion.transition(()->applyPage(selected),direction);

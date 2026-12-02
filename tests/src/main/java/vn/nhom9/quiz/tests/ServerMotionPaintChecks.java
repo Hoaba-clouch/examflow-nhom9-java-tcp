@@ -15,6 +15,12 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Exercises actual on-screen Swing double buffering, which printAll screenshots bypass. */
 public final class ServerMotionPaintChecks {
     private static final Path EVIDENCE=Path.of(".build","server-motion-paint");
+    // Native-DPI surface phase and glyph AA differ from a direct BufferedImage
+    // even at rest. Retain the original 5.5% motion budget; only when the measured
+    // same-size/theme floor requires it, use that floor + 0.2pp, capped at 6.5%.
+    private static final double ORIGINAL_MOTION_BUDGET=.055,RASTER_CEILING=.065,ANIMATION_ALLOWANCE=.002;
+    private static double[] stationaryBaseline;
+    private static String baselineGeometry;
     private static boolean recordOnly;
     private static int passed,failed;
     private static final class BufferedPaintManager extends RepaintManager {
@@ -49,6 +55,7 @@ public final class ServerMotionPaintChecks {
             // Stop application refresh/caret changes so reference and native frames differ only in rendering.
             Thread.sleep(120);
             edt(()->{window.finishAnimations();field(window,"refresher",Timer.class).stop();window.getRootPane().requestFocusInWindow();Theme.reducedMotion=false;return null;});
+            calibrate(window,robot,"stationary-small");
             for(int page:new int[]{1,2,0})naturalPaint(window,robot,page);
             int sequence=0;
             for(int page:new int[]{1,2,0,1}) {
@@ -66,9 +73,12 @@ public final class ServerMotionPaintChecks {
             check(mismatch(moving,reference(window),new Rectangle(300,80,moving.getWidth()-300,moving.getHeight()-80))>.008,
                     "Replay retains visible card movement at a frozen intermediate time");
             edt(()->{window.finishAnimations();window.setSize(1180,780);return null;});Thread.sleep(100);
+            calibrate(window,robot,"stationary-large-light");
             edt(()->{field(window,"nav",JButton[].class)[0].doClick(0);return null;});awaitAnimation(window);
             freeze(window,460);compare(window,robot,"resize",false);
-            edt(()->{window.finishAnimations();Theme.setDark(true);Theme.applyTo(window.getContentPane());field(window,"nav",JButton[].class)[1].doClick(0);return null;});awaitAnimation(window);
+            edt(()->{window.finishAnimations();Theme.setDark(true);Theme.applyTo(window.getContentPane());return null;});
+            calibrate(window,robot,"stationary-large-dark");
+            edt(()->{field(window,"nav",JButton[].class)[1].doClick(0);return null;});awaitAnimation(window);
             freeze(window,500);compare(window,robot,"dark",false);
             edt(()->{
                 window.finishAnimations();
@@ -138,7 +148,14 @@ public final class ServerMotionPaintChecks {
         throw new AssertionError("Server menu animation never started");
     }
 
+    private static void calibrate(ServerWindow window,Robot robot,String label)throws Exception {
+        edt(()->{window.finishAnimations();((BufferedPaintManager)RepaintManager.currentManager(window)).fixedMillis=-1;return null;});
+        stationaryBaseline=compare(window,robot,label,true,true);
+    }
     private static void compare(ServerWindow window,Robot robot,String label,boolean settled)throws Exception {
+        compare(window,robot,label,settled,false);
+    }
+    private static double[] compare(ServerWindow window,Robot robot,String label,boolean settled,boolean calibration)throws Exception {
         // Capture a normal buffered repaint FIRST. A disabled-buffer reference would otherwise hide the bug.
         Rectangle screen=edt(()->{
             JComponent content=(JComponent)window.getContentPane();
@@ -166,17 +183,27 @@ public final class ServerMotionPaintChecks {
         ImageIO.write(nativeImage,"png",EVIDENCE.resolve(prefix+label+"-screen.png").toFile());
         ImageIO.write(reference,"png",EVIDENCE.resolve(prefix+label+"-reference.png").toFile());
         double sx=nativeImage.getWidth()/(double)screen.width,sy=nativeImage.getHeight()/(double)screen.height;
+        String geometry=screen.width+"x"+screen.height+"@"+sx+","+sy+":"+Theme.isDark();
+        if(calibration)baselineGeometry=geometry;
+        else if(stationaryBaseline==null||!geometry.equals(baselineGeometry))throw new AssertionError("Missing stationary baseline for "+geometry);
         Rectangle controls=edt(()->bounds(window,ancestor(field(window,"start",JButton.class),RoundedPanel.class)));
         Rectangle stats=edt(()->bounds(window,ancestor(field(window,"countCompleted",JLabel.class),RoundedPanel.class)));
+        double[] differences=new double[2];int region=0;
         for(Rectangle area:new Rectangle[]{controls,stats}) {
             // Leave motion's few-pixel displacement and rounded outlines out of the metric.
             Rectangle crop=new Rectangle((int)((area.x+10)*sx),(int)((area.y+12)*sy),
                     Math.max(1,(int)((area.width-20)*sx)),Math.max(1,(int)((area.height-24)*sy)));
             double mismatch=mismatch(reference,nativeImage,crop);
-            check(mismatch<.055,label+" keeps "+(area==controls?"controls":"completed statistic")
-                    +" separate from workspace (different pixels="+String.format(java.util.Locale.ROOT,"%.4f",mismatch)+")");
+            differences[region]=mismatch;
+            double limit=calibration?RASTER_CEILING:Math.max(ORIGINAL_MOTION_BUDGET,
+                    Math.min(RASTER_CEILING,stationaryBaseline[region]+ANIMATION_ALLOWANCE));
+            check(mismatch<=limit,label+(calibration?" bounds stationary raster difference for ":" keeps ")+(area==controls?"controls":"completed statistic")
+                    +(calibration?"":" separate from workspace")+" (different pixels="+String.format(java.util.Locale.ROOT,"%.4f",mismatch)
+                    +", limit="+String.format(java.util.Locale.ROOT,"%.4f",limit)+")");
+            region++;
         }
         if(settled)check(edt(()->!field(window,"motion",MotionPanel.class).isAnimating()),"All server menu transitions settle and release their timeline");
+        return differences;
     }
     private static BufferedImage nativeCapture(Robot robot,Rectangle bounds) {
         MultiResolutionImage capture=robot.createMultiResolutionScreenCapture(bounds);
