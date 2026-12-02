@@ -1,0 +1,71 @@
+package vn.nhom9.quiz.client;
+
+import vn.nhom9.quiz.common.Message;
+import vn.nhom9.quiz.common.Wire;
+import javax.swing.SwingUtilities;
+import java.io.DataOutputStream;
+import java.lang.reflect.Field;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Headless regressions for TCP/EDT delivery and the server's registration rules. */
+public final class ClientConnectionChecks {
+    private static int passed;
+
+    public static void main(String[] args)throws Exception{
+        queuedFramesBeforeEof(false);
+        queuedFramesBeforeEof(true);
+        List<String> callbacks=new ArrayList<>();
+        ClientConnection closed=new ClientConnection(m->callbacks.add("message"),e->callbacks.add("failure"));
+        closed.close();closed.connect("localhost",1,()->callbacks.add("connected"));closed.send("CMD_HELLO");
+        SwingUtilities.invokeAndWait(()->{});
+        check(callbacks.isEmpty(),"Connecting/sending after explicit close is harmless and emits no callback");
+        check(ClientWindow.studentValidation("SV_123","Nguyễn An","1234567")==null,"Client accepts the server's seven-digit phone minimum");
+        check(ClientWindow.studentValidation("A".repeat(32),"Nguyễn "+"A".repeat(113),"+123456789012345")==null,"Client accepts the server's 32-character ID and 120-character name maxima");
+        check(ClientWindow.studentValidation("AB","Nguyễn An","1234567")!=null,"Client rejects a two-character student ID before sending");
+        check(ClientWindow.studentValidation("SV.A","Nguyễn An","1234567")!=null,"Client rejects student-ID punctuation unsupported by the server");
+        check(ClientWindow.studentValidation("SVÉ","Nguyễn An","1234567")!=null,"Client rejects student IDs outside the server's ASCII alphabet");
+        check(ClientWindow.studentValidation("SVA","12","1234567")!=null,"Client rejects a name without two letters");
+        check(ClientWindow.studentValidation("SVA","An\nBình","1234567")!=null,"Client rejects control characters in names");
+        check(ClientWindow.studentValidation("SVA","A".repeat(121),"1234567")!=null,"Client rejects names above the server limit");
+        check(ClientWindow.studentValidation("SVA","Nguyễn An","123456")!=null,"Client rejects phones below the server limit");
+        System.out.println("CLIENT CONNECTION CHECKS PASSED: "+passed+" (headless Swing dispatch + real TCP)");
+    }
+
+    private static void queuedFramesBeforeEof(boolean explicitClose)throws Exception{
+        CountDownLatch connected=new CountDownLatch(1),edtBlocked=new CountDownLatch(1),releaseEdt=new CountDownLatch(1),send=new CountDownLatch(1),failed=new CountDownLatch(1);
+        List<String> events=new ArrayList<>();AtomicReference<Throwable> serverError=new AtomicReference<>();
+        try(ServerSocket listener=new ServerSocket(0)){
+            listener.setSoTimeout(5000);
+            Thread server=new Thread(()->{
+                try(Socket peer=listener.accept()){
+                    await(send,"permission to send complete frame");
+                    Wire.write(new DataOutputStream(peer.getOutputStream()),Message.of("CMD_RESULT",7,"complete-frame"));
+                }catch(Throwable error){serverError.set(error);}
+            },"client-eof-regression-server");server.setDaemon(true);server.start();
+            try(ClientConnection connection=new ClientConnection(message->{events.add("message:"+message.field(0));events.add("edt:"+SwingUtilities.isEventDispatchThread());},failure->{events.add("failure");failed.countDown();})){
+                connection.connect("localhost",listener.getLocalPort(),connected::countDown);
+                await(connected,"connected callback");
+                SwingUtilities.invokeLater(()->{edtBlocked.countDown();try{await(releaseEdt,"EDT test barrier");}catch(Exception error){throw new RuntimeException(error);}});
+                await(edtBlocked,"EDT to reach barrier");send.countDown();
+                Field closed=ClientConnection.class.getDeclaredField("closed");closed.setAccessible(true);
+                long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+                while(!closed.getBoolean(connection)&&System.nanoTime()<end)Thread.sleep(5);
+                check(closed.getBoolean(connection),"EOF closes transport resources while the EDT is occupied");
+                if(explicitClose)connection.close();
+                releaseEdt.countDown();
+                if(!explicitClose)await(failed,"failure callback after final frame");
+                SwingUtilities.invokeAndWait(()->{});
+                check(explicitClose?events.isEmpty():events.equals(List.of("message:complete-frame","edt:true","failure")),explicitClose?"Explicit close suppresses messages and failure callbacks already queued":"A complete frame reaches the EDT before the following EOF failure");
+                server.join(1000);if(serverError.get()!=null)throw new AssertionError("Test TCP server failed",serverError.get());
+            }finally{send.countDown();releaseEdt.countDown();}
+        }
+    }
+    private static void await(CountDownLatch latch,String label)throws Exception{if(!latch.await(5,TimeUnit.SECONDS))throw new AssertionError("Timed out waiting for "+label);}
+    private static void check(boolean condition,String label){if(!condition)throw new AssertionError(label);System.out.println("PASS "+(++passed)+": "+label);}
+}
