@@ -15,7 +15,7 @@ foreach($folder in @('common','client','server','database','docs','scripts','tes
         $files+=@(Get-ChildItem -LiteralPath $path -File -Recurse | Where-Object { $_.FullName -notmatch '\\(\.build|target|auth-extracted)\\' -and $_.Name -ne 'mssql-jdbc_auth.zip' -and ($folder -ne 'dist' -or $_.Name -in @("ExamFlow-client-$version.jar","ExamFlow-server-$version.jar")) })
     }
 }
-foreach($name in @('pom.xml','README.md','NOTICE.md','AGENTS.md','KE_HOACH_DO_AN.md','CHAY_CLIENT.cmd','CHAY_SERVER.cmd','CHAY_DEMO.cmd','.gitignore')) { $files+=Get-Item -LiteralPath (Join-Path $root $name) }
+foreach($name in @('pom.xml','README.md','NOTICE.md','AGENTS.md','PROJECT_PLAN.md','RUN_CLIENT.cmd','RUN_SERVER.cmd','RUN_DEMO.cmd','.gitignore')) { $files+=Get-Item -LiteralPath (Join-Path $root $name) }
 $stream=[IO.File]::Open($zipPath,[IO.FileMode]::Create)
 $zip=New-Object IO.Compression.ZipArchive($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
 try {

@@ -13,11 +13,28 @@ $sourceList = Join-Path $root '.build\sources.txt'
 if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
 $resources = Join-Path $root 'common\src\main\resources'
 if (Test-Path -LiteralPath $resources) { Copy-Item -Path (Join-Path $resources '*') -Destination $classes -Recurse -Force }
-& jar --create --file (Join-Path $dist "ExamFlow-client-$version.jar") --main-class vn.nhom9.quiz.client.ClientMain -C $classes vn/nhom9/quiz/common -C $classes vn/nhom9/quiz/ui -C $classes vn/nhom9/quiz/client
+$clientStage = Join-Path $root ".build\ExamFlow-client-$version.jar"
+$serverStage = Join-Path $root ".build\ExamFlow-server-$version.jar"
+$clientDist = Join-Path $dist "ExamFlow-client-$version.jar"
+$serverDist = Join-Path $dist "ExamFlow-server-$version.jar"
+& jar --create --file $clientStage --main-class vn.nhom9.quiz.client.ClientMain -C $classes vn/nhom9/quiz/common -C $classes vn/nhom9/quiz/ui -C $classes vn/nhom9/quiz/client
 if ($LASTEXITCODE -ne 0) { throw 'Client packaging failed.' }
-& jar --create --file (Join-Path $dist "ExamFlow-server-$version.jar") --main-class vn.nhom9.quiz.server.ServerMain -C $classes vn/nhom9/quiz/common -C $classes vn/nhom9/quiz/ui -C $classes vn/nhom9/quiz/server
+& jar --create --file $serverStage --main-class vn.nhom9.quiz.server.ServerMain -C $classes vn/nhom9/quiz/common -C $classes vn/nhom9/quiz/ui -C $classes vn/nhom9/quiz/server
 if ($LASTEXITCODE -ne 0) { throw 'Server packaging failed.' }
-Write-Output "BUILD PASS: dist/ExamFlow-client-$version.jar and dist/ExamFlow-server-$version.jar"
+$locked = @()
+foreach ($pair in @(@($clientStage, $clientDist), @($serverStage, $serverDist))) {
+    try {
+        Copy-Item -LiteralPath $pair[0] -Destination $pair[1] -Force
+    } catch [IO.IOException] {
+        if (-not $Test) { throw }
+        $locked += Split-Path -Leaf $pair[1]
+    }
+}
+if ($locked.Count -gt 0) {
+    Write-Warning ("In use by a running process (skipped overwrite): " + ($locked -join ', ') + ". Tests will run against .build/classes.")
+} else {
+    Write-Output "BUILD PASS: dist/ExamFlow-client-$version.jar and dist/ExamFlow-server-$version.jar"
+}
 if ($Test) {
     $testClasses = Join-Path $root '.build\tests'
     New-Item -ItemType Directory -Force -Path $testClasses | Out-Null

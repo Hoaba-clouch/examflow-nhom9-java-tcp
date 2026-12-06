@@ -306,6 +306,7 @@ public final class ModalChecks {
         try {
             Thread.sleep(100); // Let the real app's windowOpened callback finish while reduced motion is enabled.
             edt(() -> { owner.finishAnimations(); Theme.reducedMotion = false; return null; });
+            movePointerToNeutralOwner(owner);
             BufferedImage before = captureNative(owner.getRootPane());
             ImageIO.write(before, "png", EVIDENCE.resolve("server-help-native-" + name + "-before.png").toFile());
             Invocation call = launch(() -> { invoke(owner, "help"); return null; });
@@ -333,6 +334,7 @@ public final class ModalChecks {
             waitReturned(call);
             images.add(captureNative(frameBounds));
             samples.add("closed," + elapsed(closing) + ",0.0");
+            movePointerToNeutralOwner(owner);
             BufferedImage after = captureNative(screenBounds);
             ImageIO.write(after, "png", EVIDENCE.resolve("server-help-native-" + name + "-after.png").toFile());
             int openingChanges = 0, closingChanges = 0; List<String> changes = new ArrayList<>();
@@ -538,6 +540,13 @@ public final class ModalChecks {
     private static <T> T field(Object object, String name, Class<T> type) throws Exception { Field f = object.getClass().getDeclaredField(name); f.setAccessible(true); return type.cast(f.get(object)); }
     private static void invoke(Object object, String name) throws Exception { Method m = object.getClass().getDeclaredMethod(name); m.setAccessible(true); m.invoke(object); }
     private static BufferedImage captureNative(Component component) throws Exception { return captureNative(edt(() -> new Rectangle(component.getLocationOnScreen(), component.getSize()))); }
+    /** Keep transient hover styling outside the owner-wide modal restoration comparison. */
+    private static void movePointerToNeutralOwner(JFrame owner) throws Exception {
+        Point point = edt(() -> owner.getRootPane().getLocationOnScreen());
+        robot.mouseMove(point.x + 4, point.y + 4); // Empty root-pane inset, away from controls.
+        robot.waitForIdle();
+        Thread.sleep(60);
+    }
     private static BufferedImage captureNative(Rectangle bounds) {
         Toolkit.getDefaultToolkit().sync();
         Image largest = robot.createMultiResolutionScreenCapture(bounds).getResolutionVariants().stream()

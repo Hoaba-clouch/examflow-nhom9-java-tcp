@@ -66,7 +66,9 @@ public final class IntegrationTest {
             run("The server advances an unanswered question at its deadline", () -> timeout(port));
             run("Three concurrent clients have independent attempts and results", () -> concurrent(port));
             run("Malformed stream envelopes do not take down the listener", () -> malformed(port));
+            run("Silent pre-HELLO sockets expire and release their server slot", () -> silentHelloTimeout(server, port));
             run("Disconnecting an active candidate releases session resources", () -> disconnect(server, port));
+            run("Same student ID cannot run two concurrent active exams", () -> duplicateActiveStudent(server, port));
             run("Unknown commands return errors while the connection stays usable", () -> unknown(port));
             run("Completed DEMO attempts release their temporary answer maps", () -> demoCleanup(server, port));
         }
@@ -250,6 +252,17 @@ public final class IntegrationTest {
         hello(port);
     }
 
+    private static void silentHelloTimeout(ExamServer server, int port) throws Exception {
+        await(() -> server.connectedCount() == 0, Duration.ofSeconds(4), "Earlier peers did not clean up");
+        try (Socket silent = new Socket()) {
+            silent.setSoTimeout(8_000);
+            silent.connect(new InetSocketAddress("127.0.0.1", port), 1_000);
+            await(() -> server.connectedCount() == 1, Duration.ofSeconds(2), "Silent socket was not accepted");
+            await(() -> server.connectedCount() == 0, Duration.ofSeconds(7), "Server retained a socket that never sent HELLO");
+            check(silent.getInputStream().read() == -1, "Expired pre-HELLO socket did not receive server close");
+        }
+    }
+
     private static void disconnect(ExamServer server, int port) throws Exception {
         await(() -> server.activeCount() == 0, Duration.ofSeconds(4), "Earlier sessions did not clean up");
         Peer peer = ready(port, "N24DTCN920");
@@ -262,6 +275,21 @@ public final class IntegrationTest {
         await(() -> server.activeCount() == 0, Duration.ofSeconds(4), "Disconnected exam remains active");
         await(() -> server.connectedCount() == 0, Duration.ofSeconds(4), "Disconnected socket remains registered");
         hello(port);
+    }
+
+    private static void duplicateActiveStudent(ExamServer server, int port) throws Exception {
+        await(() -> server.activeCount() == 0, Duration.ofSeconds(4), "Earlier sessions did not clean up");
+        try (Peer first = ready(port, "N24DTCN940"); Peer second = ready(port, "N24DTCN940")) {
+            QuestionEvent q1 = first.start();
+            check(q1.number() == 1 && server.activeCount() == 1, "First session did not start");
+            error(second.request("CMD_START_EXAM"), "Second concurrent session for same student was allowed");
+            check(server.activeCount() == 1, "Rejected duplicate attempt changed active session count");
+            first.close();
+            await(() -> server.activeCount() == 0, Duration.ofSeconds(4), "First session did not release student lock");
+            QuestionEvent retried = second.start();
+            check(retried.number() == 1 && server.activeCount() == 1, "Student could not start after previous attempt ended");
+        }
+        await(() -> server.activeCount() == 0, Duration.ofSeconds(4), "Duplicate-student test did not clean up");
     }
 
     private static void unknown(int port) throws Exception {
@@ -399,9 +427,12 @@ public final class IntegrationTest {
 
         JdbcDouble resetAfterCommit = new JdbcDouble();
         resetAfterCommit.resetFailure = new SQLException("auto-commit reset failed");
-        check(resetAfterCommit.answer() == resetAfterCommit.resetFailure && resetAfterCommit.closed
+        check(resetAfterCommit.answer() == resetAfterCommit.resetFailure && !resetAfterCommit.closed
                         && resetAfterCommit.commits == 1,
-                "Post-commit reset failure was hidden or connection stayed open");
+                "Post-commit reset failure closed the connection before reconciliation");
+        check(resetAfterCommit.interrupt() == resetAfterCommit.resetFailure && !resetAfterCommit.closed
+                        && resetAfterCommit.commits == 2 && resetAfterCommit.updates == 3,
+                "A committed operation could not be marked interrupted after auto-commit reset failed");
 
         JdbcDouble failedTimeout = new JdbcDouble();
         failedTimeout.timeoutFailure = new SQLException("query timeout unsupported");
@@ -413,6 +444,18 @@ public final class IntegrationTest {
         unchecked.updateFailure = new IllegalStateException("unexpected mapping failure");
         check(unchecked.answer() == unchecked.updateFailure && unchecked.rollbacks == 1 && unchecked.commits == 0,
                 "Unchecked transaction failure allowed partial work to commit");
+
+        JdbcDouble tooFewQuestions = new JdbcDouble();
+        tooFewQuestions.questionCount = 9;
+        Throwable countError = tooFewQuestions.verifySchema();
+        check(countError instanceof SQLException sql && "QUESTION_COUNT".equals(sql.getSQLState())
+                        && tooFewQuestions.statementsClosed == 5,
+                "Schema verification accepted fewer than 10 active questions or leaked statements");
+
+        JdbcDouble enoughQuestions = new JdbcDouble();
+        enoughQuestions.questionCount = 30;
+        check(enoughQuestions.verifySchema() == null && enoughQuestions.statementsClosed == 5,
+                "Schema verification failed with 30 active questions or leaked statements");
     }
 
     /** JDBC fault injection only; never loads a driver or connects to SQL Server. */
@@ -421,8 +464,48 @@ public final class IntegrationTest {
         private SQLException rollbackFailure;
         private SQLException resetFailure;
         private SQLException timeoutFailure;
+        private int questionCount = 30;
         private int updates, commits, rollbacks, resets, statementsClosed;
         private boolean closed;
+        private Object repository;
+        private Throwable verifySchema() throws Exception {
+            Connection connection = (Connection) Proxy.newProxyInstance(IntegrationTest.class.getClassLoader(),
+                    new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("prepareStatement")) return queryStatement((String) args[0]);
+                        if (method.getName().equals("close")) { closed = true; return null; }
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+            Class<?> type = Class.forName("vn.nhom9.quiz.server.SqlRepository");
+            Constructor<?> constructor = type.getDeclaredConstructor(Connection.class);
+            constructor.setAccessible(true);
+            repository = constructor.newInstance(connection);
+            Method verify = type.getDeclaredMethod("verifySchema");
+            verify.setAccessible(true);
+            try { verify.invoke(repository); return null; }
+            catch (InvocationTargetException error) { return error.getCause(); }
+        }
+        private PreparedStatement queryStatement(String sql) {
+            return (PreparedStatement) Proxy.newProxyInstance(IntegrationTest.class.getClassLoader(),
+                    new Class<?>[] {PreparedStatement.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("setQueryTimeout")) return null;
+                        if (method.getName().equals("executeQuery")) return resultSet(sql.contains("COUNT(*)"));
+                        if (method.getName().equals("close")) { statementsClosed++; return null; }
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+        }
+        private java.sql.ResultSet resultSet(boolean countQuery) {
+            final boolean[] moved = {false};
+            return (java.sql.ResultSet) Proxy.newProxyInstance(IntegrationTest.class.getClassLoader(),
+                    new Class<?>[] {java.sql.ResultSet.class}, (proxy, method, args) -> {
+                        if (method.getName().equals("next")) {
+                            if (countQuery && !moved[0]) { moved[0] = true; return true; }
+                            return false;
+                        }
+                        if (method.getName().equals("getInt")) return questionCount;
+                        if (method.getName().equals("close")) return null;
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+        }
         private Throwable answer() throws Exception {
             Connection connection = (Connection) Proxy.newProxyInstance(IntegrationTest.class.getClassLoader(),
                     new Class<?>[] {Connection.class}, (proxy, method, args) -> {
@@ -438,10 +521,16 @@ public final class IntegrationTest {
             Class<?> type = Class.forName("vn.nhom9.quiz.server.SqlRepository");
             Constructor<?> constructor = type.getDeclaredConstructor(Connection.class);
             constructor.setAccessible(true);
-            Object repository = constructor.newInstance(connection);
+            repository = constructor.newInstance(connection);
             Method answer = type.getDeclaredMethod("answer", String.class, int.class, String.class, boolean.class, boolean.class, long.class);
             answer.setAccessible(true);
             try { answer.invoke(repository, "test-attempt", 1, "A", true, false, 1L); return null; }
+            catch (InvocationTargetException error) { return error.getCause(); }
+        }
+        private Throwable interrupt() throws Exception {
+            Method method = repository.getClass().getDeclaredMethod("interrupt", String.class, long.class);
+            method.setAccessible(true);
+            try { method.invoke(repository, "test-attempt", 2L); return null; }
             catch (InvocationTargetException error) { return error.getCause(); }
         }
         private PreparedStatement statement() {

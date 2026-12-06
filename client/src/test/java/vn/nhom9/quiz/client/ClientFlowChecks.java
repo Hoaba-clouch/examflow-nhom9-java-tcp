@@ -28,12 +28,15 @@ public final class ClientFlowChecks {
     public static void main(String[] args) throws Exception {
         Theme.reducedMotion=true;
         edt(()->{Theme.install();window=new ClientWindow();return null;});
+        responsiveUiChecks();
         try {
             int unused;
             try(ServerSocket socket=new ServerSocket(0)){unused=socket.getLocalPort();}
+            JTextField initialHost=edt(()->field("hostField",JTextField.class));
             connect(unused);
             waitFor("connection refusal",5000,()->!bool("busy")&&text("status").contains("Chưa kết nối"));
             check(!bool("connected"),"A refused connection stays retryable");
+            check(edt(()->field("hostField",JTextField.class)==initialHost),"A refused connection on CONNECT updates status in-place without rebuilding the form");
             try(ExamServer server=new ExamServer(0,true,2,line->{})) {
                 server.start();connect(server.port());
                 waitFor("database screen",5000,()->screen("DATABASE"));
@@ -45,9 +48,25 @@ public final class ClientFlowChecks {
                 edt(()->{field("studentName",JTextField.class).setText("Thí sinh kiểm thử giao diện");field("studentId",JTextField.class).setText("svui01");field("studentPhone",JTextField.class).setText("1234567");return null;});
                 click("primary");waitFor("ready screen",5000,()->text("primary").startsWith("Bắt đầu"));
                 check(((Student)value("student")).id().equals("SVUI01"),"Ready state uses the canonical student ID acknowledged by the Server");
+                edt(()->{findButton(window.getContentPane(),"Sửa thông tin").doClick(0);return null;});
+                waitFor("back to student form from ready",1000,()->text("primary").startsWith("Lưu thông tin"));
+                click("primary");waitFor("back to ready after edit",5000,()->text("primary").startsWith("Bắt đầu"));
                 click("primary");waitFor("first question",5000,()->questionNumber()==1);
                 check(edt(()->field("questionTimer",Timer.class).isRunning()),"The visible countdown timer remains running after screen change");
                 check(edt(()->field("options",JButton[].class)[0].getAccessibleContext().getAccessibleName().startsWith("A. ")),"Answer accessibility names include their visible letter");
+                check(edt(()->{
+                    JPanel page=field("examPage",JPanel.class);
+                    Action selectB=page.getActionMap().get("exam.select.1");
+                    if(selectB==null)return false;
+                    selectB.actionPerformed(new java.awt.event.ActionEvent(page,java.awt.event.ActionEvent.ACTION_PERFORMED,"B"));
+                    return "B".equals(field("selectedOption",String.class))&&field("primary",JButton.class).isEnabled();
+                }),"Exam keyboard shortcut selects option B and enables submit");
+                check(edt(()->{
+                    JPanel dots=field("examDots",JPanel.class);
+                    if(dots.getComponentCount()==0)return false;
+                    Component first=((Container)dots.getComponent(0)).getComponent(0);
+                    return first.getForeground().getRGB()==Theme.ACCENT_INK.getRGB();
+                }),"Active question dot uses high-contrast ACCENT_INK foreground");
                 waitFor("automatic timeout",5000,()->questionNumber()==2);
                 check(questionNumber()==2,"Server timeout advances the actual Client without a click");
                 for(int number=2;number<=10;number++) {
@@ -78,6 +97,20 @@ public final class ClientFlowChecks {
                 click("primary");waitFor("student after interruption",5000,()->screen("STUDENT"));
                 click("primary");waitFor("ready after interruption",5000,()->text("primary").startsWith("Bắt đầu"));
                 click("primary");waitFor("fresh attempt after interruption",5000,()->questionNumber()==1);
+                edt(()->{
+                    QuestionEvent q1=field("currentQuestion",QuestionEvent.class);
+                    var submitField=ClientWindow.class.getDeclaredField("submitQuestion");submitField.setAccessible(true);submitField.setInt(window,q1.question().id());
+                    var pendingNumField=ClientWindow.class.getDeclaredField("pendingQuestionNumber");pendingNumField.setAccessible(true);pendingNumField.setInt(window,1);
+                    var pendingOptField=ClientWindow.class.getDeclaredField("pendingOption");pendingOptField.setAccessible(true);pendingOptField.set(window,"A");
+                    @SuppressWarnings("unchecked") var pendingMap=(java.util.Map<Long,String>)field("pending",java.util.Map.class);
+                    pendingMap.put(99999L,"SUBMIT:"+q1.question().id());
+                    var receive=ClientWindow.class.getDeclaredMethod("receive",Message.class);receive.setAccessible(true);
+                    receive.invoke(window,Message.of("CMD_ANSWER_ACK",99999L,"false","Rejected"));
+                    java.util.BitSet ans=field("answered",java.util.BitSet.class);
+                    java.util.BitSet skp=field("skipped",java.util.BitSet.class);
+                    check(!ans.get(1)&&!skp.get(1)&&submitField.getInt(window)==-1,"Rejected answer ACK leaves answered/skipped BitSets clear");
+                    return null;
+                });
                 // Close only the test-owned Server, exercising actual lost-connection callbacks.
                 server.close();waitFor("disconnect callback",5000,()->screen("CONNECT")&&!bool("busy"));
                 check(!bool("connected"),"A stopped Server returns Client to retryable connection screen");
@@ -121,11 +154,77 @@ public final class ClientFlowChecks {
                 check(Boolean.TRUE.equals(rendered.getClientProperty("html.disable")),"Student names in monitoring tables render as literal text");
                 JLabel score=(JLabel)table.prepareRenderer(table.getCellRenderer(0,5),0,5);
                 check(score.getText().equals("2.0"),"Typed scores retain one-decimal display formatting");
+                var detailMethod=ServerWindow.class.getDeclaredMethod("formatResultDetail",ExamResult.class);detailMethod.setAccessible(true);
+                ExamResult detailSample=new ExamResult("attempt-1",new Student("SV,01","Nguyễn \"An\"","0901234567"),1,0,0,10,1.0,jan,feb,"DEMO",List.of(new vn.nhom9.quiz.common.Models.Review(1,"Câu 1?","A","A",true,false)));
+                String detailText=(String)detailMethod.invoke(null,detailSample);
+                check(detailText.contains("Câu 01 [Đúng]: Câu 1?")&&detailText.contains("Đã chọn: A | Đáp án đúng: A"),"Server result detail formatter formats question breakdown");
+                var csvMethod=ServerWindow.class.getDeclaredMethod("formatResultsCsv",List.class);csvMethod.setAccessible(true);
+                String csvText=(String)csvMethod.invoke(null,List.of(detailSample));
+                check(csvText.contains("\"SV,01\",\"Nguyễn \"\"An\"\"\""),"Server CSV export escapes commas and quotes properly");
+                JTextField search=member(running,"searchField",JTextField.class);
+                check(search.getPreferredSize().height>=40&&search.getInsets().top+search.getInsets().bottom<=16,"Server search field has enough inner height for Vietnamese glyphs");
+                search.setText("nonexistent-filter");
+                check(table.getRowCount()==0,"Result table filter hides non-matching rows");
+                search.setText("");
+                check(table.getRowCount()==2,"Clearing result table filter restores all rows");
                 running.dispose();return null;
             });
             waitFor("disposed live Server listener",5000,()->!live.isRunning()&&canBind(livePort));
             check(!live.isRunning(),"Programmatic Server-window disposal closes its running Server asynchronously");
         }finally{edt(()->{running.dispose();return null;});}
+    }
+    private static void responsiveUiChecks()throws Exception{
+        Dimension initial=edt(window::getSize);
+        Rectangle bounds=GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        check(initial.width<=bounds.width-24&&initial.height<=bounds.height-24&&initial.width>=Math.min(1040,bounds.width-24),
+                "Client initial window fits the available logical display area without double-scaling");
+        Dimension serverInitial=edt(()->{ServerWindow server=new ServerWindow(5000,true,30);Dimension size=server.getSize();server.dispose();return size;});
+        check(serverInitial.width<=bounds.width-24&&serverInitial.height<=bounds.height-24&&serverInitial.width>=Math.min(1040,bounds.width-24),
+                "Server initial window fits the available logical display area without double-scaling");
+        check(edt(()->{
+            ServerWindow server=new ServerWindow(5000,true,30);server.setSize(760,500);server.getContentPane().setSize(server.getSize());layout(server.getContentPane());
+            JButton replay=findButtonOrNull(server.getContentPane(),"Xem hiệu ứng");boolean compact=replay!=null&&!replay.isVisible();
+            server.setSize(1200,800);server.getContentPane().setSize(server.getSize());layout(server.getContentPane());boolean wide=replay!=null&&replay.isVisible();server.dispose();return compact&&wide;
+        }),"Server hides the optional replay control only when its narrow toolbar cannot fit");
+        check(edt(()->{
+            Class<?> type=java.util.Arrays.stream(ClientWindow.class.getDeclaredClasses()).filter(c->c.getSimpleName().equals("ColumnsLayout")).findFirst().orElseThrow();
+            var constructor=type.getDeclaredConstructor(double.class);constructor.setAccessible(true);
+            JPanel columns=new JPanel((java.awt.LayoutManager)constructor.newInstance(0.58));
+            JPanel left=new JPanel(),right=new JPanel();left.setPreferredSize(new Dimension(420,180));right.setPreferredSize(new Dimension(300,150));columns.add(left);columns.add(right);
+            columns.setSize(760,420);columns.doLayout();Rectangle a=left.getBounds(),b=right.getBounds();
+            return a.x==0&&b.x==0&&b.y>=a.y+a.height&&b.x+b.width<=columns.getWidth();
+        }),"Client content columns stack inside a narrow viewport without horizontal overflow");
+        check(edt(()->{
+            var method=ClientWindow.class.getDeclaredMethod("message",String.class,boolean.class);method.setAccessible(true);
+            String longError="Không thể kết nối cơ sở dữ liệu. Kiểm tra địa chỉ, cổng, quyền truy cập và cấu hình SQL. ".repeat(8);
+            JLabel status=(JLabel)method.invoke(null,longError,true);JPanel parent=new JPanel();parent.setLayout(new BoxLayout(parent,BoxLayout.Y_AXIS));parent.setSize(260,260);parent.add(status);parent.doLayout();
+            return status.getPreferredSize().height>46&&status.getHeight()>=status.getPreferredSize().height;
+        }),"Long wrapped Client errors expand beyond one line instead of clipping at a fixed height");
+        check(edt(()->{
+            Class<?> type=java.util.Arrays.stream(ServerWindow.class.getDeclaredClasses()).filter(c->c.getSimpleName().equals("ResponsiveControlLayout")).findFirst().orElseThrow();
+            var constructor=type.getDeclaredConstructor();constructor.setAccessible(true);JPanel controls=new JPanel((java.awt.LayoutManager)constructor.newInstance());
+            for(int width:new int[]{180,205,130,125}){JPanel child=new JPanel();child.setPreferredSize(new Dimension(width,73));controls.add(child);}
+            controls.setSize(520,170);controls.doLayout();Rectangle a=controls.getComponent(0).getBounds(),b=controls.getComponent(1).getBounds(),c=controls.getComponent(2).getBounds(),d=controls.getComponent(3).getBounds();
+            return a.y==b.y&&c.y==d.y&&c.y>a.y&&d.x+d.width<=controls.getWidth()&&d.y+d.height<=controls.getHeight();
+        }),"Server controls wrap into two rows and remain inside a narrow window");
+        check(edt(()->{
+            Class<?> type=java.util.Arrays.stream(ServerWindow.class.getDeclaredClasses()).filter(c->c.getSimpleName().equals("AdaptiveStatsLayout")).findFirst().orElseThrow();
+            var constructor=type.getDeclaredConstructor();constructor.setAccessible(true);JPanel stats=new JPanel((java.awt.LayoutManager)constructor.newInstance());
+            for(int i=0;i<3;i++){JPanel child=new JPanel();child.setPreferredSize(new Dimension(220,100));stats.add(child);}
+            stats.setSize(560,340);stats.doLayout();Rectangle a=stats.getComponent(0).getBounds(),b=stats.getComponent(1).getBounds(),c=stats.getComponent(2).getBounds();
+            return a.x==0&&b.x==0&&c.x==0&&b.y>=a.y+a.height&&c.y>=b.y+b.height&&c.y+c.height<=stats.getHeight();
+        }),"Server summary cards stack and remain visible at a small content width");
+        check(edt(()->{
+            boolean wasDark=Theme.isDark();
+            try{
+                Theme.setDark(true);
+                double pillContrast=contrastRatio(Theme.ACCENT_ON_HERO_PILL,Theme.resolve(new Color(0x39342A)));
+                double scoreContrast=contrastRatio(Theme.ACCENT_ON_INK,Theme.INK);
+                double dotContrast=contrastRatio(Theme.ACCENT_INK,Theme.ACCENT);
+                JCheckBox reduce=field("reducedMotionBox",JCheckBox.class);
+                return pillContrast>=4.5&&scoreContrast>=3.5&&dotContrast>=4.5&&reduce.getIcon()!=null&&reduce.getSelectedIcon()!=null;
+            }finally{Theme.setDark(wasDark);}
+        }),"Dark mode hero pill, result score, active dot contrast and custom checkbox icons meet thresholds");
     }
     private static boolean canBind(int port){try(ServerSocket socket=new ServerSocket()){socket.setReuseAddress(true);socket.bind(new InetSocketAddress(port));return true;}catch(java.io.IOException busy){return false;}}
     private static <T>T member(Object object,String name,Class<T> type)throws Exception{Field field=object.getClass().getDeclaredField(name);field.setAccessible(true);return type.cast(field.get(object));}
@@ -157,5 +256,20 @@ public final class ClientFlowChecks {
         BufferedImage image=new BufferedImage(window.getWidth(),window.getHeight(),BufferedImage.TYPE_INT_RGB);
         Graphics2D g=image.createGraphics();window.getContentPane().printAll(g);g.dispose();Files.createDirectories(path.getParent());ImageIO.write(image,"png",path.toFile());
     }
+    private static JButton findButton(Container root,String prefix) {
+        JButton found=findButtonOrNull(root,prefix);
+        if(found==null)throw new AssertionError("Missing button starting with: "+prefix);
+        return found;
+    }
+    private static JButton findButtonOrNull(Container root,String prefix) {
+        for(Component child:root.getComponents()) {
+            if(child instanceof JButton b&&b.getText()!=null&&b.getText().startsWith(prefix))return b;
+            if(child instanceof Container c){JButton nested=findButtonOrNull(c,prefix);if(nested!=null)return nested;}
+        }
+        return null;
+    }
+    private static double contrastRatio(Color a,Color b){double x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+    private static double luminance(Color c){return .2126*linear(c.getRed())+.7152*linear(c.getGreen())+.0722*linear(c.getBlue());}
+    private static double linear(int v){double c=v/255d;return c<=.04045?c/12.92:Math.pow((c+.055)/1.055,2.4);}
     private static void layout(Container component){component.invalidate();component.doLayout();for(Component child:component.getComponents())if(child instanceof Container c)layout(c);}
 }

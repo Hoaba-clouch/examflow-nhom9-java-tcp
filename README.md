@@ -9,10 +9,10 @@ Cần Windows có giao diện đồ họa và **JDK17 trở lên**. Kiểm tra `
 ```powershell
 git clone https://github.com/Hoaba-clouch/examflow-nhom9-java-tcp.git
 cd examflow-nhom9-java-tcp
-.\CHAY_DEMO.cmd
+.\RUN_DEMO.cmd
 ```
 
-Hoặc tải **Code → Download ZIP**, giải nén toàn bộ rồi mở `CHAY_DEMO.cmd`. Lần đầu script tự biên dịch cả Client/Server bằng JDK. Thư mục và tên file có dấu/khoảng trắng được hỗ trợ.
+Hoặc tải **Code → Download ZIP**, giải nén toàn bộ rồi mở `RUN_DEMO.cmd`. Lần đầu script tự biên dịch cả Client/Server bằng JDK. Thư mục và tên file có dấu/khoảng trắng được hỗ trợ.
 
 DEMO mở Server và Client ở cổng5000. Nếu Server chưa khởi động, chọn **Khởi động**; Client nhập `localhost`, cổng`5000` rồi kết nối, nhập thông tin sinh viên và làm bài. DEMO dùng bộ nhớ, không yêu cầu SQL và không lưu lại kết quả sau khi tắt Server.
 
@@ -26,14 +26,14 @@ DEMO mở Server và Client ở cổng5000. Nếu Server chưa khởi động, c
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-jdbc.ps1
    ```
 
-4. Mở `CHAY_SERVER.cmd`, chọn chế độ SQL Server và khởi động. Mở `CHAY_CLIENT.cmd`, kết nối tới máy Java Server, sau đó nhập cấu hình SQL của mình.
+4. Mở `RUN_SERVER.cmd`, chọn chế độ SQL Server và khởi động. Mở `RUN_CLIENT.cmd`, kết nối tới máy Java Server, sau đó nhập cấu hình SQL của mình.
 
 SQL ở máy khác được truy cập từ **máy Java Server**. Windows Authentication sử dụng tài khoản đang chạy Java Server; SQL Authentication yêu cầu login được SQL Server cấp quyền. Không có mật khẩu dùng chung được cài sẵn.
 
 ### Ví dụ cấu hình SQL đã kiểm chứng
 
-1. Mở **CHAY_SERVER.cmd**. Cửa sổ Server tự khởi động ở cổng **5000**, chế độ **SQL Server**.
-2. Mở **CHAY_CLIENT.cmd**. Nhập Server **localhost**, cổng **5000**, chọn kết nối.
+1. Mở **RUN_SERVER.cmd**. Cửa sổ Server tự khởi động ở cổng **5000**, chế độ **SQL Server**.
+2. Mở **RUN_CLIENT.cmd**. Nhập Server **localhost**, cổng **5000**, chọn kết nối.
 3. Ở cấu hình SQL, nhập **localhost**, cổng **1433**, database **QuizTcpNhom9**. Máy hiện tại dùng Windows Authentication nên chọn **Đăng nhập Windows**; ứng dụng sẽ dùng tài khoản chạy Java Server. Tùy chọn tin chứng chỉ tự ký chỉ phục vụ môi trường thực hành nội bộ.
 4. Nhập họ tên, mã sinh viên và số điện thoại, sau đó bắt đầu thi.
 5. Chọn A/B/C/D rồi xác nhận, hoặc bỏ qua. Mỗi câu tối đa **30 giây**. Hết giờ Server tự chuyển câu. Sau 10 câu, xem điểm và chi tiết đáp án.
@@ -54,7 +54,7 @@ Bản1.3.2 rà soát luồng kết nối/thi và vận hành: giữ kết quả 
 
 Bản1.3.3 giữ nguyên tiêu đề và trang phòng thi khi chuyển giữa các câu trong cùng lượt: sidebar, khung đồng hồ và bảng tiến độ giữ vị trí; chỉ nội dung thời gian/tiến độ được cập nhật. Thẻ câu hỏi mới trượt nhẹ từ6px về0 trong160ms, không mờ dần, thu/phóng hay xuất hiện lần lượt; **Giảm chuyển động** thay thẻ ngay. Thao tác còn nằm trong hàng đợi của câu cũ không thể chọn hoặc nộp câu mới. Dashboard Server có bảng điểm dễ đọc hơn và bộ chọn nguồn dữ liệu bo góc theo màu sáng/tối; thay đổi này chỉ áp dụng cho các thành phần liên quan, giữ bố cục và font Marlo hiện có.
 
-**CHAY_DEMO.cmd** mở Server DEMO và Client để luyện thử không cần CSDL. DEMO được ghi rõ trên giao diện, dữ liệu chỉ ở bộ nhớ và mất khi tắt Server; đây không phải chế độ lưu SQL. Đóng Server đang giữ cổng5000 trước khi mở Server khác cùng cổng.
+**RUN_DEMO.cmd** mở Server DEMO và Client để luyện thử không cần CSDL. DEMO được ghi rõ trên giao diện, dữ liệu chỉ ở bộ nhớ và mất khi tắt Server; đây không phải chế độ lưu SQL. Đóng Server đang giữ cổng5000 trước khi mở Server khác cùng cổng.
 
 ## Build và kiểm tra
 
@@ -102,7 +102,7 @@ Xem [hướng dẫn CSDL](docs/DATABASE.md) và [môi trường đã cấu hình
 | scripts | Build, tải JDBC và chạy ứng dụng |
 | docs | Giao thức, kiểm chứng, sơ đồ thực nghiệm và hướng dẫn bảo vệ |
 
-Đọc [đặc tả giao thức](docs/PROTOCOL.md), [giải thích để bảo vệ](docs/BAO_VE.md), và [kế hoạch](KE_HOACH_DO_AN.md).
+Đọc [đặc tả giao thức](docs/PROTOCOL.md), [giải thích để bảo vệ](docs/BAO_VE.md), và [kế hoạch](PROJECT_PLAN.md).
 
 ## Xem giao diện
 

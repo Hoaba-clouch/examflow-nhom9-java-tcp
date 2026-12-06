@@ -24,4 +24,5 @@ if (-not $dll) { throw 'x64 Windows authentication library missing.' }
 Copy-Item -LiteralPath $dll.FullName -Destination $native -Force
 $license = Get-ChildItem -LiteralPath $expanded -Recurse -Filter 'license.txt' | Select-Object -First 1
 if ($license) { Copy-Item -LiteralPath $license.FullName -Destination (Join-Path $lib 'Microsoft-JDBC-LICENSE.txt') -Force }
+Remove-Item -LiteralPath $expanded,$archive -Recurse -Force -ErrorAction SilentlyContinue
 Write-Output 'JDBC READY: SQL authentication and Windows native authentication (x64).'

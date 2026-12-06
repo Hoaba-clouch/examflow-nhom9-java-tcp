@@ -32,11 +32,29 @@ final class SqlRepository implements ExamRepository {
             properties.setProperty("password", password);
         }
         connection = DriverManager.getConnection("jdbc:sqlserver://", properties);
-        try (PreparedStatement statement = prepare("SELECT TOP (0) MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung FROM dbo.CauHoi WHERE HoatDong=1")) {
-            statement.executeQuery().close();
+        try {
+            verifySchema();
         } catch (SQLException error) {
             try { connection.close(); } catch (SQLException ignored) {}
             throw error;
+        }
+    }
+    void verifySchema() throws SQLException {
+        String[] probes = {
+            "SELECT TOP (0) MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung FROM dbo.CauHoi WHERE HoatDong=1",
+            "SELECT TOP (0) MaSV, HoTen, SDT FROM dbo.SinhVien",
+            "SELECT TOP (0) MaLuot, MaSV, BatDau, KetThuc, TrangThai, TongCau, SoDung, SoSai, BoTrong, Diem FROM dbo.LuotThi",
+            "SELECT TOP (0) MaLuot, ThuTu, MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung, DapAnChon, Dung, TrangThai, TraLoiLuc FROM dbo.ChiTietLuotThi"
+        };
+        for (String sql : probes) {
+            try (PreparedStatement statement = prepare(sql)) {
+                statement.executeQuery().close();
+            }
+        }
+        try (PreparedStatement statement = prepare("SELECT COUNT(*) FROM dbo.CauHoi WHERE HoatDong=1");
+             ResultSet rows = statement.executeQuery()) {
+            if (!rows.next() || rows.getInt(1) < 10)
+                throw new SQLException("Ngân hàng câu hỏi cần có ít nhất 10 câu đang hoạt động.", "QUESTION_COUNT");
         }
     }
     private PreparedStatement prepare(String sql) throws SQLException {
@@ -102,9 +120,11 @@ final class SqlRepository implements ExamRepository {
         });
     }
     public void interrupt(String id,long ended)throws SQLException{
-        try(PreparedStatement s=prepare("UPDATE dbo.LuotThi SET TrangThai='INTERRUPTED',KetThuc=? WHERE MaLuot=? AND TrangThai='IN_PROGRESS'")){
-            s.setLong(1,ended);s.setString(2,id);s.executeUpdate();
-        }
+        transaction(() -> {
+            try(PreparedStatement s=prepare("UPDATE dbo.LuotThi SET TrangThai='INTERRUPTED',KetThuc=? WHERE MaLuot=? AND TrangThai='IN_PROGRESS'")){
+                s.setLong(1,ended);s.setString(2,id);s.executeUpdate();
+            }
+        });
     }
     @FunctionalInterface private interface SqlWork { void run() throws SQLException; }
     private void transaction(SqlWork work) throws SQLException {
@@ -128,9 +148,14 @@ final class SqlRepository implements ExamRepository {
             if (restoreAutoCommit) {
                 try { connection.setAutoCommit(true); }
                 catch (SQLException resetError) {
-                    closeAfterFailure(resetError);
-                    if (failure != null) failure.addSuppressed(resetError);
-                    else throw resetError;
+                    if (failure != null) {
+                        closeAfterFailure(resetError);
+                        if (failure != resetError) failure.addSuppressed(resetError);
+                    } else {
+                        // The commit already succeeded. Keep the connection available so
+                        // the caller can reconcile a committed attempt before closing it.
+                        throw resetError;
+                    }
                 }
             }
         }

@@ -35,10 +35,14 @@ public final class Theme {
     public static final Color ACCENT_TO = token(0xEE8420,0xEF8A2A);
     public static final Color ACCENT_INK = new Color(0x1C1304);
     public static final Color ACCENT_TEXT = token(0x8F5404,0xF6B95E);
+    public static final Color ACCENT_ON_INK = token(0xF29B23,0xB86206);
+    public static final Color ACCENT_ON_HERO_PILL = token(0xF29B23,0x8F5404);
     public static final Color ACCENT_SOFT = tokenAlpha(0xF29B23,43,0xF4A43A,41);
     public static final Color PEACH = token(0xFDE2BD,0x5A3D17);
     public static final Color GOOD = token(0x1C7046,0x7FD6A2);
+    public static final Color GOOD_SOFT = token(0xDCECE1,0x203E2D);
     public static final Color BAD = token(0xAD3622,0xF59B86);
+    public static final Color BAD_SOFT = token(0xF9E2DE,0x45221C);
     public static final Color INFO = token(0x285B91,0x9FC4EE);
     public static volatile boolean reducedMotion = false;
     private static final Font REGULAR=loadFont("Regular"), MEDIUM=loadFont("Medium"),
@@ -137,12 +141,14 @@ public final class Theme {
             for(Component child:combo.getComponents()) {child.setBackground(WELL);child.setForeground(INK);}
         }
         if(component instanceof JScrollBar scroll) {
+            scroll.setOpaque(false);
             scroll.setBackground(CARD);
             if(!Boolean.TRUE.equals(scroll.getClientProperty("theme.scrollbar"))) {
                 scroll.setUI(new BasicScrollBarUI() {
                     @Override protected void configureScrollBarColors() {thumbColor=CARD3;trackColor=CARD;}
                     @Override protected JButton createDecreaseButton(int orientation) {return emptyScrollButton();}
                     @Override protected JButton createIncreaseButton(int orientation) {return emptyScrollButton();}
+                    @Override protected void paintTrack(Graphics g,JComponent c,Rectangle rect) { }
                     @Override protected void paintThumb(Graphics g,JComponent c,Rectangle rect) {
                         if(rect.isEmpty()||!scrollbar.isEnabled())return;
                         Graphics2D copy=(Graphics2D)g.create();quality(copy);copy.setColor(scrollbar.getValueIsAdjusting()?MUTED:CARD3);
@@ -170,7 +176,55 @@ public final class Theme {
     public static Font mediumFont(float size) {return MEDIUM.deriveFont(size);}
     public static Font semiboldFont(float size) {return SEMIBOLD.deriveFont(size);}
     public static JLabel label(String text,int size,Color color,boolean bold) {
-        JLabel label=new JLabel(text);label.setFont(bold?semiboldFont(size):mediumFont(size));label.setForeground(resolve(color));return label;
+        JLabel label=new JLabel(text) {
+            @Override public Dimension getPreferredSize() {
+                Dimension d=super.getPreferredSize();
+                String value=getText();
+                if(value==null||value.isEmpty()||BasicHTML.isHTMLString(value))return d;
+                return new Dimension(d.width+6,d.height);
+            }
+        };
+        label.setFont(bold?semiboldFont(size):mediumFont(size));label.setForeground(resolve(color));return label;
+    }
+    public static JCheckBox checkbox(String text,boolean selected) {
+        JCheckBox box=new JCheckBox(text,selected);
+        box.setOpaque(false);box.setFocusPainted(false);box.setRolloverEnabled(true);
+        box.setIconTextGap(8);box.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        box.setIcon(new CheckIcon(false));box.setSelectedIcon(new CheckIcon(true));
+        box.setDisabledIcon(new CheckIcon(false));box.setDisabledSelectedIcon(new CheckIcon(true));
+        box.addFocusListener(new FocusAdapter() {
+            @Override public void focusGained(FocusEvent event) {box.repaint();}
+            @Override public void focusLost(FocusEvent event) {box.repaint();}
+        });
+        return box;
+    }
+    private static final class CheckIcon implements Icon {
+        private final boolean checked;
+        CheckIcon(boolean checked) {this.checked=checked;}
+        @Override public int getIconWidth() {return 16;}
+        @Override public int getIconHeight() {return 16;}
+        @Override public void paintIcon(Component c,Graphics graphics,int x,int y) {
+            AbstractButton b=c instanceof AbstractButton btn?btn:null;
+            boolean enabled=c==null||c.isEnabled();
+            boolean focused=c!=null&&c.hasFocus();
+            boolean hover=b!=null&&b.getModel().isRollover()&&enabled;
+            Graphics2D g=(Graphics2D)graphics.create();quality(g);
+            if(checked) {
+                Color fill=enabled?ACCENT:blend(ACCENT,CARD,.55f);
+                g.setColor(fill);g.fillRoundRect(x+1,y+1,14,14,5,5);
+                g.setColor(enabled?ACCENT_INK:MUTED);
+                g.setStroke(new BasicStroke(1.85f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
+                g.drawLine(x+4,y+8,x+7,y+11);g.drawLine(x+7,y+11,x+12,y+5);
+            }else {
+                g.setColor(!enabled?WELL:(hover?PANEL:CARD));g.fillRoundRect(x+1,y+1,14,14,5,5);
+                g.setColor(focused?ACCENT:(enabled?LINE2:LINE));
+                g.setStroke(new BasicStroke(focused?1.5f:1.1f));g.drawRoundRect(x+1,y+1,13,13,5,5);
+            }
+            if(focused&&checked) {
+                g.setColor(INK);g.setStroke(new BasicStroke(1.2f));g.drawRoundRect(x,y,15,15,6,6);
+            }
+            g.dispose();
+        }
     }
     public static JPanel column() {
         JPanel panel=new JPanel() {
@@ -183,15 +237,22 @@ public final class Theme {
     }
     public static JPanel row(int gap) {JPanel panel=new JPanel(new FlowLayout(FlowLayout.LEFT,gap,0));panel.setOpaque(false);return panel;}
     public static JTextField field(String text) {JTextField field=new JTextField(text);decorate(field);return field;}
-    public static void decorate(JTextField field) {
+    public static JTextField compactField(String text,String placeholder) {
+        JTextField field=new JTextField(text);
+        decorate(field,7,12,40,13f);
+        if(placeholder!=null&&!placeholder.isEmpty())field.putClientProperty("theme.placeholder",placeholder);
+        return field;
+    }
+    public static void decorate(JTextField field) {decorate(field,11,13,46,14f);}
+    private static void decorate(JTextField field,int padY,int padX,int height,float fontSize) {
         if(field instanceof JPasswordField) {
             field.setUI(new BasicPasswordFieldUI() {@Override protected void paintBackground(Graphics g) {paintInputBackground(g,getComponent());}});
         }else {
             field.setUI(new BasicTextFieldUI() {@Override protected void paintBackground(Graphics g) {paintInputBackground(g,getComponent());}});
         }
-        field.setFont(mediumFont(14));field.setForeground(INK);field.setBackground(CARD);field.setCaretColor(INK);
+        field.setFont(mediumFont(fontSize));field.setForeground(INK);field.setBackground(CARD);field.setCaretColor(INK);
         field.setDisabledTextColor(MUTED);field.setSelectionColor(PEACH);field.setSelectedTextColor(INK);
-        field.setBorder(new InputBorder());field.setPreferredSize(new Dimension(180,46));field.setMaximumSize(new Dimension(Integer.MAX_VALUE,46));
+        field.setBorder(new InputBorder(padY,padX));field.setPreferredSize(new Dimension(180,height));field.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));
         field.addFocusListener(new FocusAdapter() {
             @Override public void focusGained(FocusEvent event) {field.repaint();}
             @Override public void focusLost(FocusEvent event) {field.repaint();}
@@ -199,11 +260,23 @@ public final class Theme {
     }
     private static void paintInputBackground(Graphics graphics,JTextComponent field) {
         Graphics2D g=(Graphics2D)graphics.create();quality(g);g.setColor(field.isEnabled()?CARD:WELL);
-        g.fillRoundRect(0,0,field.getWidth(),field.getHeight(),24,24);g.dispose();
+        g.fillRoundRect(0,0,field.getWidth(),field.getHeight(),24,24);
+        Object hint=field.getClientProperty("theme.placeholder");
+        if(hint instanceof String placeholder&&!placeholder.isEmpty()&&field.getDocument().getLength()==0) {
+            Insets insets=field.getInsets();
+            g.setFont(field.getFont());g.setColor(MUTED);
+            FontMetrics fm=g.getFontMetrics();
+            int y=(field.getHeight()-fm.getHeight())/2+fm.getAscent();
+            g.clipRect(insets.left,0,Math.max(0,field.getWidth()-insets.left-insets.right),field.getHeight());
+            g.drawString(placeholder,insets.left,y);
+        }
+        g.dispose();
     }
     private static final class InputBorder extends AbstractBorder {
-        @Override public Insets getBorderInsets(Component c) {return new Insets(11,13,11,13);}
-        @Override public Insets getBorderInsets(Component c,Insets insets) {insets.set(11,13,11,13);return insets;}
+        private final int padY,padX;
+        InputBorder(int padY,int padX) {this.padY=padY;this.padX=padX;}
+        @Override public Insets getBorderInsets(Component c) {return new Insets(padY,padX,padY,padX);}
+        @Override public Insets getBorderInsets(Component c,Insets insets) {insets.set(padY,padX,padY,padX);return insets;}
         @Override public void paintBorder(Component c,Graphics graphics,int x,int y,int width,int height) {
             Graphics2D g=(Graphics2D)graphics.create();quality(g);g.setColor(c.hasFocus()?ACCENT:LINE2);
             g.setStroke(new BasicStroke(c.hasFocus()?1.5f:1));g.drawRoundRect(x+1,y+1,width-3,height-3,23,23);g.dispose();
@@ -219,6 +292,13 @@ public final class Theme {
         value=Math.max(0,Math.min(1,value));a=resolve(a);b=resolve(b);
         return new Color((int)(a.getRed()+(b.getRed()-a.getRed())*value),(int)(a.getGreen()+(b.getGreen()-a.getGreen())*value),
                 (int)(a.getBlue()+(b.getBlue()-a.getBlue())*value),(int)(a.getAlpha()+(b.getAlpha()-a.getAlpha())*value));
+    }
+    /** Clamp preferred window dimensions to the OS logical work area (already DPI-scaled). */
+    public static Dimension initialWindowSize(int preferredWidth,int preferredHeight) {
+        Rectangle bounds=GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int width=Math.max(1,bounds.width-24);
+        int height=Math.max(1,bounds.height-24);
+        return new Dimension(Math.min(preferredWidth,width),Math.min(preferredHeight,height));
     }
     /** A stable role reference, also retained by custom Java2D paint code. */
     private static final class SemanticColor extends Color {

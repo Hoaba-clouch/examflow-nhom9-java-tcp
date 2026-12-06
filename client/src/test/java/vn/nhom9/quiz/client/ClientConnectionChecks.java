@@ -3,6 +3,7 @@ package vn.nhom9.quiz.client;
 import vn.nhom9.quiz.common.Message;
 import vn.nhom9.quiz.common.Wire;
 import javax.swing.SwingUtilities;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.lang.reflect.Field;
 import java.net.ServerSocket;
@@ -20,6 +21,7 @@ public final class ClientConnectionChecks {
     public static void main(String[] args)throws Exception{
         queuedFramesBeforeEof(false);
         queuedFramesBeforeEof(true);
+        silentServerExpiresClientConnection();
         List<String> callbacks=new ArrayList<>();
         ClientConnection closed=new ClientConnection(m->callbacks.add("message"),e->callbacks.add("failure"));
         closed.close();closed.connect("localhost",1,()->callbacks.add("connected"));closed.send("CMD_HELLO");
@@ -64,6 +66,33 @@ public final class ClientConnectionChecks {
                 check(explicitClose?events.isEmpty():events.equals(List.of("message:complete-frame","edt:true","failure")),explicitClose?"Explicit close suppresses messages and failure callbacks already queued":"A complete frame reaches the EDT before the following EOF failure");
                 server.join(1000);if(serverError.get()!=null)throw new AssertionError("Test TCP server failed",serverError.get());
             }finally{send.countDown();releaseEdt.countDown();}
+        }
+    }
+    private static void silentServerExpiresClientConnection()throws Exception{
+        CountDownLatch connected=new CountDownLatch(1),pingReceived=new CountDownLatch(1),failed=new CountDownLatch(1);
+        AtomicReference<String> received=new AtomicReference<>();AtomicReference<Throwable> serverError=new AtomicReference<>();
+        List<String> callbacks=new ArrayList<>();
+        try(ServerSocket listener=new ServerSocket(0)){
+            listener.setSoTimeout(5000);
+            Thread server=new Thread(()->{
+                try(Socket peer=listener.accept()){
+                    Message ping=Wire.read(new DataInputStream(peer.getInputStream()));
+                    received.set(ping.type());pingReceived.countDown();
+                    while(peer.getInputStream().read()!=-1){}
+                }catch(Throwable error){serverError.set(error);}
+            },"silent-server-liveness-regression");server.setDaemon(true);server.start();
+            try(ClientConnection connection=new ClientConnection(message->callbacks.add("message"),failure->{callbacks.add("failure:"+failure);failed.countDown();},25,250)){
+                connection.connect("localhost",listener.getLocalPort(),connected::countDown);
+                await(connected,"connected callback before silent peer timeout");
+                await(pingReceived,"client heartbeat to the silent peer");
+                await(failed,"failure callback for an unresponsive peer");
+                SwingUtilities.invokeAndWait(()->{});
+                Field closed=ClientConnection.class.getDeclaredField("closed");closed.setAccessible(true);
+                check("CMD_PING".equals(received.get()),"Client did not send a liveness probe after TCP connect");
+                check(closed.getBoolean(connection),"Unresponsive peer did not close the Client transport");
+                check(callbacks.size()==1&&callbacks.get(0).startsWith("failure:"),"Silent peer surfaced an unexpected frame or missed its failure callback");
+            }finally{server.join(2000);}
+            if(serverError.get()!=null)throw new AssertionError("Silent-peer fixture failed",serverError.get());
         }
     }
     private static void await(CountDownLatch latch,String label)throws Exception{if(!latch.await(5,TimeUnit.SECONDS))throw new AssertionError("Timed out waiting for "+label);}

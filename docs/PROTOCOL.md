@@ -15,7 +15,7 @@ Giá trị số trong phần fields được chuyển thành chuỗi và parse c
 
 | Lệnh | fields theo đúng thứ tự | Phản hồi |
 | --- | --- | --- |
-| CMD_HELLO | Không có | OK: SERVER,1,ExamFlow,SQL_SERVER hoặc DEMO |
+| CMD_HELLO | Không có | OK: SERVER,1,ExamFlow,SQL_SERVER hoặc DEMO,serverEpochMillis (tùy chọn) |
 | CMD_SQL_CONFIG | host,port,database,user,password,trustCertificate; authMode tùy chọn SQL/WINDOWS | OK: DATABASE,description,storageMode |
 | CMD_STUDENT_INFO | id,fullName,phone | OK: STUDENT,id |
 | CMD_START_EXAM | Không có | CMD_QUESTION với mã yêu cầu này |

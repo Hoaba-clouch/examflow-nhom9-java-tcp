@@ -12,11 +12,14 @@ import vn.nhom9.quiz.common.Models.*;
 
 /** TCP application server: the sole owner of exam state, deadlines and scoring. */
 public final class ExamServer implements AutoCloseable {
+    private static final int PRE_HELLO_TIMEOUT_SECONDS=5;
+    private static final int SOCKET_IDLE_TIMEOUT_MILLIS=60_000;
     private final int configuredPort;
     private final boolean demo;
     private final int secondsPerQuestion;
     private final Consumer<String> logger;
     private final ConcurrentMap<Integer,ClientHandler> clients=new ConcurrentHashMap<>();
+    private final Set<String> activeStudents=ConcurrentHashMap.newKeySet();
     private final ConcurrentLinkedDeque<ExamResult> completed=new ConcurrentLinkedDeque<>();
     private final AtomicInteger clientSequence=new AtomicInteger();
     private final AtomicInteger completedTotal=new AtomicInteger();
@@ -49,10 +52,14 @@ public final class ExamServer implements AutoCloseable {
                 int id;ClientHandler handler;
                 synchronized(this){
                     if(!running){socket.close();break;}
-                    if(clients.size()>=100){socket.close();continue;}
+                    if(clients.size()>=100){
+                        log("Từ chối kết nối từ "+socket.getRemoteSocketAddress()+": máy chủ đã đạt tối đa 100 kết nối.");
+                        socket.close();continue;
+                    }
                     try{socket.setTcpNoDelay(true);}catch(IOException error){socket.close();throw error;}
                     id=clientSequence.incrementAndGet();
                     handler=new ClientHandler(id,socket);clients.put(id,handler);
+                    handler.helloExpiry=timers.schedule(handler::expireBeforeHello,PRE_HELLO_TIMEOUT_SECONDS,TimeUnit.SECONDS);
                 }
                 Thread worker=new Thread(handler,"client-handler-"+id);worker.setDaemon(true);worker.start();
                 log("Client #"+id+" đã kết nối từ "+socket.getRemoteSocketAddress());
@@ -69,13 +76,15 @@ public final class ExamServer implements AutoCloseable {
     public List<ExamResult> results(){return List.copyOf(completed);}
     /** Read-only best-effort UI snapshots, without taking a JDBC/session lock on EDT. */
     public List<String[]> sessions(){
-        List<String[]> rows=new ArrayList<>();
-        for(ClientHandler c:clients.values()){
+        List<ClientHandler> snapshot=new ArrayList<>(clients.values());
+        snapshot.sort(Comparator.comparing((ClientHandler c)->{Student s=c.student;return s==null?"":s.id();}).thenComparingInt(c->c.id));
+        List<String[]> rows=new ArrayList<>(snapshot.size());
+        for(ClientHandler c:snapshot){
             Student s=c.student;
             rows.add(new String[]{s==null?"—":s.id(),s==null?"Chưa nhập thông tin":s.fullName(),
                     c.socket.getRemoteSocketAddress().toString(),c.state,Math.min(c.index+1,10)+"/10"});
         }
-        rows.sort(Comparator.comparing(r->r[0]));return rows;
+        return rows;
     }
     private void log(String text){try{logger.accept(text);}catch(RuntimeException ignored){}}
     @Override public void close(){
@@ -99,11 +108,13 @@ public final class ExamServer implements AutoCloseable {
         volatile String state="CONNECTED";
         volatile int index=-1;
         private String attemptId;
+        private String activeStudentId;
         private long startedAt;
         private long deadlineNanos;
         private List<QuestionBank.Item> exam=List.of();
         private final List<Review> reviews=new ArrayList<>();
         private ScheduledFuture<?> timeout;
+        private ScheduledFuture<?> helloExpiry;
         ClientHandler(int id,Socket socket){this.id=id;this.socket=socket;}
         @Override public void run(){
             try{
@@ -119,7 +130,9 @@ public final class ExamServer implements AutoCloseable {
             if(m.requestId()==0){error(m,"REQUEST_ID","Mã yêu cầu phải lớn hơn 0.");return;}
             try{
                 if(m.type().equals("CMD_HELLO")){
-                    fields(m,0);greeted=true;send(Message.of("OK",m.requestId(),"SERVER","1","ExamFlow",demo?"DEMO":"SQL_SERVER"));return;
+                    fields(m,0);greeted=true;if(helloExpiry!=null)helloExpiry.cancel(false);
+                    socket.setSoTimeout(SOCKET_IDLE_TIMEOUT_MILLIS);
+                    send(Message.of("OK",m.requestId(),"SERVER","1","ExamFlow",demo?"DEMO":"SQL_SERVER",Long.toString(System.currentTimeMillis())));return;
                 }
                 if(!greeted){error(m,"HELLO_REQUIRED","Cần thực hiện bắt tay kết nối trước.");return;}
                 switch(m.type()){
@@ -184,8 +197,20 @@ public final class ExamServer implements AutoCloseable {
             Collections.shuffle(available);
             exam=List.copyOf(available.subList(0,10));
             String nextId=UUID.randomUUID().toString();long started=System.currentTimeMillis();
-            repository.begin(nextId,student,exam,started);
-            attemptId=nextId;startedAt=started;index=0;reviews.clear();state="IN_PROGRESS";
+            if(!activeStudents.add(student.id()))
+                throw new IllegalArgumentException("Mã sinh viên "+student.id()+" đang thi ở một phiên khác.");
+            try{
+                repository.begin(nextId,student,exam,started);
+            }catch(Throwable error){
+                activeStudents.remove(student.id());
+                try{repository.interrupt(nextId,System.currentTimeMillis());}
+                catch(SQLException cleanupError){
+                    if(cleanupError!=error)error.addSuppressed(cleanupError);
+                    log("Không thể đối soát lượt thi "+nextId.substring(0,8)+" sau lỗi bắt đầu; cần kiểm tra trạng thái trong CSDL.");
+                }
+                throw error;
+            }
+            activeStudentId=student.id();attemptId=nextId;startedAt=started;index=0;reviews.clear();state="IN_PROGRESS";
             log("Sinh viên "+student.id()+" bắt đầu lượt thi "+attemptId.substring(0,8));
             emitQuestion(m.requestId());
         }
@@ -217,7 +242,7 @@ public final class ExamServer implements AutoCloseable {
             int skipped=(int)reviews.stream().filter(r->r.selected().isEmpty()).count();
             ExamResult result=new ExamResult(attemptId,student,right,10-right-skipped,skipped,10,right,
                     startedAt,System.currentTimeMillis(),repository.mode(),reviews);
-            repository.finish(result);state="COMPLETED";completedTotal.incrementAndGet();
+            repository.finish(result);state="COMPLETED";releaseActiveStudent();completedTotal.incrementAndGet();
             completed.addFirst(result);while(completed.size()>1000)completed.pollLast();
             send(Wire.result(0,result));
             log("Sinh viên "+student.id()+" hoàn tất · "+right+"/10 · "+repository.mode());
@@ -247,10 +272,18 @@ public final class ExamServer implements AutoCloseable {
         private void abort(){
             if(timeout!=null)timeout.cancel(false);
             if(state.equals("IN_PROGRESS")){
-                state="INTERRUPTED";
+                state="INTERRUPTED";releaseActiveStudent();
                 try{repository.interrupt(attemptId,System.currentTimeMillis());}
                 catch(SQLException ignored){log("Không thể cập nhật trạng thái gián đoạn cho Client #"+id+"; cần kiểm tra CSDL.");}
             }
+        }
+        private void releaseActiveStudent(){
+            if(activeStudentId!=null){activeStudents.remove(activeStudentId);activeStudentId=null;}
+        }
+        private synchronized void expireBeforeHello(){
+            if(greeted||disconnected)return;
+            log("Client #"+id+" bị đóng vì không hoàn tất bắt tay trong "+PRE_HELLO_TIMEOUT_SECONDS+" giây.");
+            closeSocket();shutdown();
         }
         void closeSocket(){
             try{socket.close();}catch(IOException ignored){}
@@ -258,7 +291,7 @@ public final class ExamServer implements AutoCloseable {
         void shutdown(){
             closeSocket();
             synchronized(this){
-                if(disconnected)return;disconnected=true;
+                if(disconnected)return;disconnected=true;if(helloExpiry!=null)helloExpiry.cancel(false);
                 abort();
                 if(repository!=null)try{repository.close();}catch(SQLException ignored){}
                 state="CLOSED";clients.remove(id);log("Client #"+id+" đã ngắt kết nối.");
@@ -278,6 +311,7 @@ public final class ExamServer implements AutoCloseable {
     }
     private static String databaseMessage(SQLException error){
         if("JDBC_DRIVER".equals(error.getSQLState()))return "Thiếu Microsoft JDBC Driver. Chạy scripts/setup-jdbc.ps1 rồi mở lại Server.";
+        if("QUESTION_COUNT".equals(error.getSQLState()))return "Ngân hàng câu hỏi SQL cần có ít nhất 10 câu đang hoạt động (HoatDong=1). Hãy chạy database/02_seed.sql.";
         if(error.getErrorCode()==18456)return "SQL Server từ chối đăng nhập. Kiểm tra tài khoản, mật khẩu và chế độ xác thực.";
         if(error.getErrorCode()==4060)return "Không mở được database. Kiểm tra tên database và quyền tài khoản.";
         if(error.getErrorCode()==208||error.getErrorCode()==207)return "Cấu trúc database chưa đúng. Hãy chạy database/01_schema.sql và database/02_seed.sql.";
