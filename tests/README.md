@@ -23,6 +23,8 @@ Protocol checks use actual TCP DEMO and an edited bank to verify immutable optio
 
 For the animated bank editor, run `vn.nhom9.quiz.tests.BankModalChecks` on an interactive desktop. Its focused `--alpha-only` mode checks that a native snapshot composites once at half opacity; `--minimum-only` checks the 1040×720 editor using real mouse/keyboard input and a Save click in a private DEMO store. The default mode covers open/close motion, owner blocking/restoration, SQL-settings cancellation, reduced motion, native DPI and nested-buffer protection. No mode verifies real SQL persistence.
 
+`vn.nhom9.quiz.tests.BankSurfaceChecks` checks actual native perimeter pixels after saving in a private DEMO store, rather than only checking `JSplitPane.getBorder()`. Use `--light-only` or `--dark-only` for a scoped run. To verify packaged output, compile this test separately and put only its output directory followed by `dist/ExamFlow-server-1.4.2.jar` on the runtime classpath; stale application classes earlier on the classpath can otherwise invalidate screenshots.
+
 `IntegrationTest` starts a real Java TCP server on an ephemeral local port with an explicitly labelled **DEMO / in-memory** repository. These tests do **not** verify SQL Server persistence or SQL credentials.
 
 Compile the application and this source with Java 17 or later, then run:

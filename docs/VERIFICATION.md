@@ -24,6 +24,10 @@ Ngân hàng, cấu hình SQL con và xác nhận bỏ bản nháp dùng shell Ma
 
 Logs: `.build/verification-1.4.2-bank-modal.txt`, `verification-1.4.2-bank-modal-finish.txt`, `verification-1.4.2-bank-alpha-{before,after}.txt`, `verification-1.4.2-bank-minimum.txt`, `verification-1.4.2-bank-minimum-finish.txt`. Ảnh native ở `.build/bank-modal-evidence`; các cửa sổ và worker QA đã được dọn sau từng lượt.
 
+Đã xác định ảnh còn viền dùng lớp `QuestionBankDialog.class` trong thư mục kiểm thử cô lập biên dịch lúc 10:54:32, trước sửa border trong nguồn lúc 10:57:13; hash khác lớp hiện tại. Đối chiếu native bằng lớp hiện tại ở theme tối, cả sau mở và sau lưu DEMO, cho 0/7092 pixel viền sáng bất thường. Không áp dụng thử nghiệm thay painting origin vì bản hiện tại đã đúng. Kiểm tra mới `BankSurfaceChecks --light-only` chạy trực tiếp với **JAR Server 1.4.2**, không dùng lớp ứng dụng cô lập, đạt 1/1 sau lưu DEMO và cũng được 0/7092 pixel viền bất thường. Ảnh thực tế cuối ở `.build/bank-surface/packaged-light.png`; log `.build/verification-1.4.2-bank-packaged-surface.txt`.
+
+Bản sửa alpha cục bộ của shell ngân hàng thực hiện sau lượt 17 nhóm bên dưới, được kiểm tra bằng hồi quy alpha và các lượt native phạm vi hẹp thay vì chạy lại nhóm đã đạt. Build cuối sau sửa thành công: `ExamFlow-client-1.4.2.jar` 528818 byte, `ExamFlow-server-1.4.2.jar` 596659 byte; log `.build/verification-1.4.2-final-build.txt`. Đã đối chiếu 7 lớp quan trọng trong JAR với đầu ra biên dịch, bao gồm lớp Backdrop chứa sửa alpha. Không thay đổi mã ứng dụng sau build đó; các thay đổi cuối chỉ là kiểm thử và tài liệu.
+
 ### Lượt kiểm thử chung 1.4.2
 
 Đã chạy `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Test` một lượt liên tiếp, exit code 0. Build tạo cả hai JAR 1.4.2, toàn bộ nguồn kiểm thử biên dịch được. Đủ 17 nhóm mặc định đạt:
