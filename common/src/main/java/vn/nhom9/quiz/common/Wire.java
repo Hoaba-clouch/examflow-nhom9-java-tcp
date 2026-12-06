@@ -65,6 +65,10 @@ public final class Wire {
                         m.field(6), m.field(7), m.field(8))), m.longField(9), m.intField(10));
     }
     public static Message result(long requestId, ExamResult result) {
+        return result(requestId, result, true);
+    }
+    /** The original six-field review prefix remains intact for legacy transports. */
+    public static Message result(long requestId, ExamResult result, boolean includeOptions) {
         List<String> f = new ArrayList<>(List.of(result.attemptId(),
                 result.student().id(), result.student().fullName(), result.student().phone(),
                 "" + result.correct(), "" + result.incorrect(), "" + result.skipped(),
@@ -75,20 +79,35 @@ public final class Wire {
             f.add(review.selected()); f.add(review.correctAnswer());
             f.add("" + review.correct()); f.add("" + review.timedOut());
         }
+        if (includeOptions && !result.reviews().isEmpty()
+                && result.reviews().stream().allMatch(review -> review.options().size() == 4)) {
+            f.add("REVIEW_OPTIONS_V1");
+            for (Review review : result.reviews()) f.addAll(review.options());
+        }
         return new Message("CMD_RESULT", requestId, f);
     }
     public static ExamResult result(Message m) {
         if (!m.type().equals("CMD_RESULT") || m.fields().size() < 13)
             throw new IllegalArgumentException("Invalid result message");
         int count = m.intField(12);
-        if (count < 0 || count > 10 || m.fields().size() != 13 + count * 6)
+        if (count < 0 || count > 10)
             throw new IllegalArgumentException("Invalid review count");
+        int baseSize = 13 + count * 6;
+        boolean hasOptions = count > 0 && m.fields().size() == baseSize + 1 + count * 4
+                && m.field(baseSize).equals("REVIEW_OPTIONS_V1");
+        if (m.fields().size() != baseSize && !hasOptions)
+            throw new IllegalArgumentException("Invalid review options message");
         List<Review> reviews = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             int at = 13 + i * 6;
+            int optionAt = baseSize + 1 + i * 4;
+            List<String> options = hasOptions
+                    ? List.of(m.field(optionAt), m.field(optionAt + 1),
+                            m.field(optionAt + 2), m.field(optionAt + 3))
+                    : List.of();
             reviews.add(new Review(m.intField(at), m.field(at + 1), m.field(at + 2),
                     m.field(at + 3), Boolean.parseBoolean(m.field(at + 4)),
-                    Boolean.parseBoolean(m.field(at + 5))));
+                    Boolean.parseBoolean(m.field(at + 5)), options));
         }
         return new ExamResult(m.field(0), new Student(m.field(1), m.field(2), m.field(3)),
                 m.intField(4), m.intField(5), m.intField(6), m.intField(7),

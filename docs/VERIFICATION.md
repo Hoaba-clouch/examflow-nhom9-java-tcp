@@ -1,4 +1,104 @@
-# Kết quả kiểm chứng — cập nhật 02/12/2026
+# Kết quả kiểm chứng — cập nhật 06/12/2026
+
+## Giao diện kết quả và ngân hàng câu hỏi — bản 1.4.2
+
+Phần xem lại hiển thị đủ bốn phương án từ snapshot của Server, nhãn Đúng/Sai/Bỏ trống/Hết giờ và bộ lọc Tất cả/Cần xem lại/Đúng. Không thay thời hạn, cách chấm hoặc schema SQL. Các kiểm tra phạm vi hẹp dưới đây đã thực chạy:
+
+- `ReviewProtocolChecks`: 8/8 đạt. Codec legacy/rich, dữ liệu lỗi, snapshot bất biến, Unicode/kích thước tối đa, TCP DEMO thật hoàn tất/khôi phục kết quả. Ngân hàng bị sửa giữa bài nhưng nội dung phương án/đáp án của lượt cũ giữ nguyên; câu hỏi chưa hoàn thành không chứa khóa đáp án. Kết quả rich 114 trường, legacy 73 trường; không chấm lại khi gửi lại kết quả.
+- `ReviewHandshakeChecks`: 25/25 đạt. Peer TCP mới nhận capability; peer cũ từ chối rồi nhận HELLO RESUME; peer từ chối cả hai không gây vòng lặp. Fallback giữ đúng Timer 8000ms ban đầu; nhánh thất bại tăng tốc chính Timer đó để kiểm tra dọn Socket/trạng thái. Chỉ tạo JFrame ẩn của kiểm thử.
+- `ResultReviewChecks`: 25 kiểm tra logic đạt, sau đó hai kiểm tra nội dung dài đạt theo phạm vi riêng. Kiểm tra đủ bốn trạng thái, thứ tự câu, các bộ lọc, dữ liệu giống HTML được hiển thị nguyên văn, theme và trạng thái rỗng. Harness offscreen được sửa để invalidate BoxLayout khi đổi chiều rộng; so văn bản HTML bỏ khoảng trắng cuối chỉ khi accessibility vẫn giữ đúng toàn bộ 500 ký tự. Không đổi mã ứng dụng hoặc bỏ kiểm tra hình học để xử lý lỗi harness.
+- `ResultReviewChecks --native-only`: 22/22 đạt. Ảnh Swing thật sáng/tối ở 1320×880, 1040×720 và bộ lọc Cần xem lại tại kích thước tối thiểu. Đã mở xem cả năm ảnh ở DPI vật lý, không co giãn. Các ảnh là fixture giao diện QA, không phải bằng chứng TCP hoặc SQL.
+
+Nội dung dài được kiểm tra với câu 2000 ký tự và bốn phương án 500 ký tự: khi chiều rộng panel giảm từ 940 xuống 580px, chiều cao thẻ tăng từ 791 lên 1299px; cả bốn phương án vẫn nằm trong thẻ và có thể đọc qua cuộn dọc. Không thu nhỏ font, không đoán nội dung từ ngân hàng hiện tại khi nhận kết quả cũ thiếu phương án.
+
+Log: `.build/verification-1.4.2-review-protocol.txt`, `verification-1.4.2-review-handshake.txt`, `.build/review-ui-checks/{logic,long-final,native}.txt`. Ảnh: `.build/result-review-evidence`. Các cửa sổ thử đã được dọn, giữ nguyên tiến trình 1.4.1 của người dùng. Các lượt này không chạy SQL thật; bằng chứng lưu SQL của 1.4.1 phía dưới vẫn được phân biệt riêng.
+
+### Modal ngân hàng câu hỏi
+
+Ngân hàng, cấu hình SQL con và xác nhận bỏ bản nháp dùng shell Marlo chung: bo góc 26px, nền phủ/bóng, mở 500ms và đóng 200ms; nội dung chữ giữ kích thước native theo DPI. Cửa sổ owner bị chặn trong lúc sửa và được phục hồi khi đóng; các tác vụ quản trị SQL vẫn thuộc worker tuần tự, đóng kết nối ở luồng nền sau công việc đang chạy.
+
+- `BankModalChecks`: 26/26 đạt ở cửa sổ native riêng. Quan sát trạng thái trung gian mở/đóng, nạp 30 câu DEMO, owner blocking, native DPI 125%, số yêu cầu bộ đệm thẻ lồng nhau bằng 0, SQL child/Windows auth chỉ cấu hình và hủy, Esc, giảm chuyển động và dispose trực tiếp. Không gọi CSDL SQL thật.
+- Phạm vi cuối ban đầu: 4/4 đạt cho thuộc tính viền splitter sáng/tối và owner bị dispose lúc mở/đóng; animation và worker đều được dọn. Ảnh native sau đó vẫn bộc lộ một đường viền mảnh, nên việc kiểm tra thuộc tính border đơn thuần chưa được xem là bằng chứng hình ảnh đã hết viền.
+- Hồi quy alpha: giữ log trước sửa khi snapshot opacity 0,5 bị vẽ hai lần (RGB186 thay vì124); sau sửa chỉ vẽ một lần được RGB124 đúng tham chiếu, 1/1 đạt. Test lưu trong `BankModalChecks --alpha-only`.
+- Cửa sổ tối thiểu 1040×720: 3 kiểm tra sáng đạt trước lỗi timing riêng của hàm chụp ảnh sau khi hộp đã đóng. Harness sửa bằng cách giữ tọa độ chụp trước khi đóng; 7 kiểm tra còn lại đạt, gồm cả sáng/tối, click chuột thật để focus, gõ ký tự thật và bấm Lưu thật thêm đúng một câu QA vào kho DEMO riêng. Không ghi SQL hoặc thay dữ liệu của người dùng. Các đường đã đạt không được chạy lại chỉ để cộng thành một lượt mới.
+
+Logs: `.build/verification-1.4.2-bank-modal.txt`, `verification-1.4.2-bank-modal-finish.txt`, `verification-1.4.2-bank-alpha-{before,after}.txt`, `verification-1.4.2-bank-minimum.txt`, `verification-1.4.2-bank-minimum-finish.txt`. Ảnh native ở `.build/bank-modal-evidence`; các cửa sổ và worker QA đã được dọn sau từng lượt.
+
+Đã xác định ảnh còn viền dùng lớp `QuestionBankDialog.class` trong thư mục kiểm thử cô lập biên dịch lúc 10:54:32, trước sửa border trong nguồn lúc 10:57:13; hash khác lớp hiện tại. Đối chiếu native bằng lớp hiện tại ở theme tối, cả sau mở và sau lưu DEMO, cho 0/7092 pixel viền sáng bất thường. Không áp dụng thử nghiệm thay painting origin vì bản hiện tại đã đúng. Kiểm tra mới `BankSurfaceChecks --light-only` chạy trực tiếp với **JAR Server 1.4.2**, không dùng lớp ứng dụng cô lập, đạt 1/1 sau lưu DEMO và cũng được 0/7092 pixel viền bất thường. Ảnh thực tế cuối ở `.build/bank-surface/packaged-light.png`; log `.build/verification-1.4.2-bank-packaged-surface.txt`.
+
+Bản sửa alpha cục bộ của shell ngân hàng thực hiện sau lượt 17 nhóm bên dưới, được kiểm tra bằng hồi quy alpha và các lượt native phạm vi hẹp thay vì chạy lại nhóm đã đạt. Build cuối sau sửa thành công: `ExamFlow-client-1.4.2.jar` 528818 byte, `ExamFlow-server-1.4.2.jar` 596659 byte; log `.build/verification-1.4.2-final-build.txt`. Đã đối chiếu 7 lớp quan trọng trong JAR với đầu ra biên dịch, bao gồm lớp Backdrop chứa sửa alpha. Không thay đổi mã ứng dụng sau build đó; các thay đổi cuối chỉ là kiểm thử và tài liệu.
+
+### Lượt kiểm thử chung 1.4.2
+
+Đã chạy `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Test` một lượt liên tiếp, exit code 0. Build tạo cả hai JAR 1.4.2, toàn bộ nguồn kiểm thử biên dịch được. Đủ 17 nhóm mặc định đạt:
+
+| Nhóm | Kết quả |
+| --- | --- |
+| IntegrationTest / BankCatalogChecks | 14/14; catalog đạt |
+| UpgradeNetworkChecks / TransportAdmissionChecks / UpgradeUiChecks | 10; 2; 32 đạt |
+| ClientConnectionChecks / ClientFlowChecks / ClientUpgradeChecks | 14; 25; 18 đạt |
+| MotionChecks / QuestionTransitionChecks / NavRailChecks | 11; 132; 7 đạt |
+| ThemeRevealChecks / RenderQualityChecks / ButtonContrastChecks | 18; 20; 278 đạt |
+| ServerMotionPaintChecks / ServerControlStyleChecks / ModalChecks | 85; 50; 114 đạt |
+
+Log đầy đủ: `.build/verification-1.4.2-full.txt`. Câu hết giờ trong bộ chuyển câu thực sự chờ 30 giây (quan sát 30010ms). Các kiểm tra JDBC trong lượt mặc định là mô phỏng, không phải SQL Server thật; các bài thi dùng TCP DEMO. Những bộ kiểm tra tập trung mới ở phần trên chạy riêng, không nằm trong 17 nhóm mặc định này. Không thay đổi hay đóng tiến trình 1.4.1 của người dùng.
+
+## Nâng cấp nghiệp vụ 1.4 — bản chạy 1.4.1
+
+Giữ Java17 Swing → TCP Server → SQL Server, 10câu/30giây trong launcher thông thường. Các phép kiểm tra có thời lượng2giây được gắn nhãn là cấu hình kiểm thử, không phải thay quy định bài thi. Kết quả dưới đây thu qua các lượt có phạm vi riêng, không cộng thành một lượt `build.ps1 -Test` duy nhất.
+
+### Chức năng và nhánh lỗi đã kiểm tra
+
+| Nhóm | Kết quả | Phạm vi thực chạy |
+| --- | --- | --- |
+| IntegrationTest | 14/14 đạt | TCP DEMO và mô phỏng lỗi JDBC, không phải SQL thật |
+| BankCatalogChecks | Đạt | Ngân hàng DEMO dùng chung, snapshot bất biến, chủ đề, dữ liệu sai, ID đồng thời, JDBC doubles |
+| UpgradeNetworkChecks | 10/10 đạt | TCP DEMO: token sai/đúng, không chiếm phiên đang nối, deadline cũ, offline vẫn chốt giờ, kết quả gửi lại không chấm lặp, chủ đề/snapshot, hai Client nhận thông báo, writer chậm, QUIT/ABANDON, hết hạn/giới hạn kho, lỗi repository có kiểm soát và unchecked |
+| TransportAdmissionChecks | 2/2 đạt | Đủ100Socket đã bắt tay, từ chối Socket101, giải phóng chỗ khi đóng, dọn hàng đợi writer đầy. Đây không phải benchmark100người thi/SQL đồng thời |
+| UpgradeUiChecks | Logic32/32, native sau chỉnh28/28 đạt | Tìm không dấu/hoa thường, lọc điểm, snapshot hàng đã lọc/sắp xếp, CSV BOM/CRLF/escape/chống công thức, ghi tạm/thay thế/dọn lỗi; native sáng/tối, tạo/sửa/ngừng câu DEMO, cấu hình Windows auth, hai hàng kết quả đầy đủ ở1200×840 và1040×720 |
+| ClientConnectionChecks | 14/14 đạt | Vòng đời Socket/reader/writer/EDT và quy tắc sinh viên |
+| ClientFlowChecks | 25/25 đạt | Luồng Swing/TCP, timeout/kết quả/thi lại, lỗi DB, lỗi phiên terminal, giữ phòng thi khi nối lại, đóng cửa sổ/Server |
+| ClientUpgradeChecks | Luồng12/12 và handshake6/6 đạt | TCP qua relay có rớt mạng: chủ đề, thông báo không đổi lựa chọn/đồng hồ, nối lại giữ thẻ và deadline, thao tác đáp án sau nối lại, offline qua hạn, giới hạn20tin; peer im lặng dùng Timer tăng tốc để xác minh timeout bắt tay8giây và dọn Socket |
+
+Lượt script đầu dừng vì tham số Java `-Djava.awt.headless=true` chưa được quote trong Windows PowerShell; đã sửa cú pháp, không phải lỗi CSV. Lượt sau dừng ở phép kiểm tra cũ yêu cầu mất mạng quay về màn kết nối; bản1.4 giữ bài để nối lại, nên test cập nhật theo hợp đồng mới, vẫn kiểm tra khóa nút và dọn trạng thái khi lỗi terminal. Không nhận các lượt script dừng này là một lượt kiểm thử đầy đủ thành công.
+
+Log nghiệp vụ: `.build/verification-1.4.0-full.txt`, `verification-1.4.0-client-flow.txt`, `verification-1.4.0-client-upgrade.txt`, `verification-1.4-handshake.txt`. Ảnh Client được chụp riêng qua đúng nút đổi theme thực tế, ở `.build/upgrade-client-evidence`. Ảnh quản trị ở `.build/upgrade-ui`, log `verification-1.4.1-native-upgrade.txt`. Bảng điểm trong fixture UI là dữ liệu QA giả lập; màn cấu hình SQL trong fixture không thực hiện kết nối CSDL.
+
+### Giao diện, chuyển động và bản chạy cuối
+
+| Nhóm | Kết quả | Phạm vi thực chạy |
+| --- | --- | --- |
+| MotionChecks / NavRailChecks | 11 và 7 đạt | Chuyển trang, phát lại, giảm chuyển động, navbar và dọn timeline |
+| RenderQualityChecks | 20 đạt | Glyph khớp 1.0000 giữa trạng thái chuyển động và đứng yên ở 100/125/150/200% DPI; giữ bảo vệ bộ đệm lồng nhau |
+| QuestionTransitionChecks | Layout/stale 62 đạt; TCP 50 đạt | Đủ 30 câu mẫu ở hai chế độ chuyển động, câu 2000 ký tự và bốn lựa chọn 500 ký tự, cửa sổ 1240×850 và 1040×720; TCP DEMO thật chờ hết hạn 30 giây, giữ hạn giờ và bỏ sự kiện câu cũ |
+| ThemeRevealChecks / ButtonContrastChecks | 18 và 278 đạt | Chuyển sáng/tối, chữ nút bị khóa, dữ liệu nhập và lựa chọn bài thi |
+| ServerControlStyleChecks | 50 đạt | Bảng điểm và bộ chọn thật ở sáng/tối, kiểu số/thời gian, bàn phím và ảnh native |
+| ServerMotionPaintChecks | Lượt đầu 69 đạt, 1 lỗi đối chiếu; phạm vi lỗi và hiệu chuẩn sau đó 11 đạt, 0 lỗi | Hiệu chuẩn đúng hình học của thẻ điều khiển thu gọn trước khi so khung phát lại; không chạy lại 69 trường hợp đã đạt |
+| ModalChecks | Core 87, integration 24, record 5 đạt | Các chế độ chạy ở JVM riêng: focus/bàn phím/lifecycle; hủy thao tác giữ bài thi TCP; 34 khung hình mở/đóng cho mỗi theme và nền trở lại đúng sau khi đóng |
+
+Thanh thông báo làm giảm diện tích phòng thi. Đã sửa một lỗi thật khiến chiều dài câu hỏi làm xuất hiện thanh cuộn ngoài và xê dịch tiêu đề/đồng hồ. Bản cuối giữ nguyên khung trang, tiêu đề, sidebar, đồng hồ và tiến độ giữa các câu; phần nội dung câu hỏi cuộn bên trong thẻ, nút xác nhận/bỏ qua luôn nhìn thấy ở kích thước tối thiểu. Chỉ thẻ câu hỏi trượt 6px trong 160ms, không fade/scale/stagger. Đã mở xem ảnh native câu ngắn/câu dài và bảng điểm sáng/tối sau sửa.
+
+Đối chiếu Server ban đầu lấy nhầm nền của thẻ cao 122px cho bố cục kết quả có thẻ cao 110px: sai khác nền đứng yên là 0.0622, khung phát lại là 0.0621. Test được sửa để khóa nền theo đúng các hình chữ nhật đang đo; giữ ngưỡng cơ sở 5,5%, trần 6,5%, khoảng bù 0,2 điểm phần trăm và yêu cầu số lần tạo bộ đệm lồng nhau bằng 0. Không đổi mã sản phẩm để xử lý sai khác này; log lỗi ban đầu vẫn giữ lại. Không gọi các lượt này là một lần chạy đầy đủ 70/70.
+
+Modal có một lỗi đồng bộ trong harness: `Robot.waitForIdle` không bảo đảm Windows đã cập nhật focus sau phím Tab. Test hiện chờ tối đa 1 giây cho focus owner khác null, không tự chuyển focus hay bấm lại Tab; nếu focus ra ngoài modal thì vẫn thất bại. Không thay mã modal. Ba chế độ sau đó đạt theo phạm vi ở bảng trên, không gộp thành một lượt 114 phép kiểm tra trong cùng JVM.
+
+Log cuối: `.build/question-layout-pinned-stale.txt`, `question-layout-fixed-tcp.txt`, `verification-1.4.1-ServerMotionPaintChecks-replay-only.txt` và `verification-1.4.1-ModalChecks-{core,integration,record}.txt`. Ảnh ở `.build/question-transition-evidence`, `.build/server-motion-paint` và `.build/modal-evidence`; đây là cửa sổ kiểm thử riêng. Các tiến trình Client/Server 1.4.0 người dùng đang mở được giữ chạy.
+
+Build cuối thành công với Java target 17, tạo `dist/ExamFlow-client-1.4.1.jar` (502930 byte) và `dist/ExamFlow-server-1.4.1.jar` (577632 byte); log `.build/verification-1.4.1-final-build.txt`. Sau build chỉ điều chỉnh tài liệu và harness Modal/ServerMotion, không đổi mã ứng dụng. Chưa tạo gói ZIP nộp bài mới và chưa commit/push các thay đổi của đợt nâng cấp này.
+
+### SQL Server thật của nâng cấp
+
+Thực chạy trên localhost:1433, database `QuizTcpNhom9`, Windows Authentication của máy Java Server, driver JDBC trong `lib`. Migration `04_upgrade.sql` chạy hai lần thành công. Đối chiếu chỉ đọc sau thử nghiệm xác nhận hai chủ đề vẫn có15câu hoạt động mỗi chủ đề.
+
+- `BankCatalogChecks --sql`: tạo10câu Unicode có tiền tố `QA_BANK_MXATRZOT`, sửa/chuyển chủ đề/ngừng/kích hoạt qua các kết nối độc lập. Snapshot nội dung, lựa chọn và khóa đáp án của lượt đã bắt đầu giữ nguyên. Kết thúc kiểm thử ngừng cả10câu QA và đánh dấu lượt QA gián đoạn; không xóa30câu gốc hoặc dữ liệu khác.
+- `SqlResumeChecks`: sinh viên `QA_RESUME_MXAU1XWR`, lượt `e833516f-8eea-44eb-bcd9-cfd58b82bdc8`. Đứt TCP vẫn IN_PROGRESS; nối lại không gửi lại mật khẩu SQL, giữ đúng câu/deadline. Câu đầu TIMED_OUT được commit;9câu sau đúng cho9/10. SQL có10chi tiết (1TIMED_OUT,9ANSWERED), một lượt COMPLETED; gửi lại kết quả không tăng bộ đếm hoàn thành lần nữa.
+- `scripts/verify-sql.ps1`: ba nhóm cũ đạt trong2,51giây; tiền tố `QA_SQL_MXAUE483`. Đăng nhập sai bị từ chối rồi thử Windows thành công; hoàn tất10/10, ngắt có chủ ý giữ phần đã làm, timeout lưu trước câu kế. Có3sinh viên/3lượt/30chi tiết QA giữ lại để đối soát.
+
+Log SQL cũ chạy lại: `.build/verification-1.4.0-sql.txt`. Đối chiếu nâng cấp chỉ đọc: `.build/verification-1.4-sql-upgrade-inspection.txt`. Đây là SQL thật, tách khỏi JDBC doubles và TCP DEMO. Chưa benchmark100người thi đồng thời, chưa xác nhận SQL Authentication đăng nhập thành công ở môi trường khác, chưa kiểm thử LAN/WAN qua thiết bị mạng riêng.
+
+Nối lại chỉ trong vòng đời tiến trình, không qua Server/Client restart. Socket ứng dụng chưa TLS; thông báo offline không gửi bù; CSV chỉ xuất kết quả của tiến trình hiện tại.
+
+## Lịch sử kiểm chứng đến02/12/2026
 
 ## Build
 

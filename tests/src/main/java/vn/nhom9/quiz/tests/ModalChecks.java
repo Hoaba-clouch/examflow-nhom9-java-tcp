@@ -102,11 +102,11 @@ public final class ModalChecks {
             focus(namedEdt(dialog, "marlo-modal-primary"));
             for (int i = 0; i < 9; i++) {
                 key(KeyEvent.VK_TAB);
-                check(edt(() -> withinDialog(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), dialog)),
+                check(withinDialog(nativeFocusAfterTraversal(dialog, "Tab step " + (i + 1)), dialog),
                         "Tab traversal stays in the active modal (step " + (i + 1) + ")");
             }
             robot.keyPress(KeyEvent.VK_SHIFT); key(KeyEvent.VK_TAB); robot.keyRelease(KeyEvent.VK_SHIFT);
-            check(edt(() -> withinDialog(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner(), dialog)),
+            check(withinDialog(nativeFocusAfterTraversal(dialog, "Reverse Tab"), dialog),
                     "Reverse Tab traversal stays in the active modal");
             animatedClose(owner, dialog, call, () -> clickNamed(dialog, "marlo-modal-primary"));
             check(call.returned.get() == 1, "The information call returns exactly once");
@@ -528,6 +528,25 @@ public final class ModalChecks {
         waitFor("test control receives native focus", 2000, () -> edt(component::isFocusOwner));
     }
     private static void key(int code) { robot.keyPress(code); robot.keyRelease(code); robot.waitForIdle(); }
+    private static Component nativeFocusAfterTraversal(JDialog dialog, String step) throws Exception {
+        // Robot.waitForIdle drains the AWT queue, not the later Windows peer focus acknowledgement.
+        // A transient null between FOCUS_LOST and FOCUS_GAINED is normal. Do not refocus/retry Tab:
+        // the first non-null owner must still belong to this modal, or the assertion fails.
+        try {
+            waitFor("native focus acknowledgement after " + step, 1000,
+                    () -> edt(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() != null));
+            return edt(() -> KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner());
+        } catch (AssertionError failure) {
+            String diagnostic = edt(() -> {
+                KeyboardFocusManager manager = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+                Component focus = manager.getFocusOwner(); Window focused = manager.getFocusedWindow();
+                return step + ": focus=" + (focus == null ? "null" : focus.getClass().getName() + "#" + focus.getName())
+                        + ", focusedTestModal=" + (focused == dialog) + ", modalShowing=" + dialog.isShowing();
+            });
+            Files.writeString(EVIDENCE.resolve("focus-failure.txt"), diagnostic, StandardCharsets.UTF_8);
+            throw new AssertionError(diagnostic, failure);
+        }
+    }
     private static boolean withinDialog(Component component, JDialog dialog) { return component != null && SwingUtilities.getWindowAncestor(component) == dialog; }
     private static void clickNamed(JDialog dialog, String name) { Component c = named(dialog, name); if (!(c instanceof AbstractButton b)) throw new AssertionError("Missing button: " + name); b.doClick(0); }
     private static Component namedEdt(JDialog dialog, String name) throws Exception { return edt(() -> named(dialog, name)); }

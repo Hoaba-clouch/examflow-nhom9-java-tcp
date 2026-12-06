@@ -112,8 +112,14 @@ public final class ClientFlowChecks {
                     return null;
                 });
                 // Close only the test-owned Server, exercising actual lost-connection callbacks.
-                server.close();waitFor("disconnect callback",5000,()->screen("CONNECT")&&!bool("busy"));
-                check(!bool("connected"),"A stopped Server returns Client to retryable connection screen");
+                server.close();waitFor("disconnect recovery callback",5000,()->bool("reconnecting")&&!bool("connected"));
+                check(screen("EXAM")&&questionNumber()==1&&((String)value("resumeToken")).length()==64,
+                        "A stopped Server preserves the current exam while the opt-in Client retries its connection");
+                check(edt(()->!field("primary",JButton.class).isEnabled()&&!field("skip",JButton.class).isEnabled()),
+                        "Recovery never allows answer submission through a disconnected transport");
+                edt(()->{var receive=ClientWindow.class.getDeclaredMethod("receive",Message.class);receive.setAccessible(true);receive.invoke(window,Message.of("ERROR",0,"SESSION_ERROR","Lượt thi không thể tiếp tục."));return null;});
+                check(screen("CONNECT")&&!bool("reconnecting")&&((String)value("resumeToken")).isEmpty()&&value("questionTimer")==null,
+                        "A simulated terminal session error clears the recovery credential and stops the exam timer");
             }
             try(ExamServer sqlServer=new ExamServer(0,false,30,line->{})) {
                 sqlServer.start();connect(sqlServer.port());waitFor("SQL configuration",5000,()->screen("DATABASE"));

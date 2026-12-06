@@ -45,10 +45,20 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.IntegrationTest
     if ($LASTEXITCODE -ne 0) { throw 'Integration tests failed.' }
+    & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.server.BankCatalogChecks
+    if ($LASTEXITCODE -ne 0) { throw 'Question bank and topic checks failed.' }
+    & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.UpgradeNetworkChecks
+    if ($LASTEXITCODE -ne 0) { throw 'Broadcast and attempt recovery checks failed.' }
+    & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.TransportAdmissionChecks
+    if ($LASTEXITCODE -ne 0) { throw 'Transport admission and bounded queue checks failed.' }
+    & java '-Dfile.encoding=UTF-8' '-Djava.awt.headless=true' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.UpgradeUiChecks
+    if ($LASTEXITCODE -ne 0) { throw 'Result filtering and CSV checks failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.client.ClientConnectionChecks
     if ($LASTEXITCODE -ne 0) { throw 'Client connection lifecycle checks failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.client.ClientFlowChecks
     if ($LASTEXITCODE -ne 0) { throw 'Swing client flow checks failed.' }
+    & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.client.ClientUpgradeChecks
+    if ($LASTEXITCODE -ne 0) { throw 'Client notice, topic and recovery checks failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.MotionChecks
     if ($LASTEXITCODE -ne 0) { throw 'Motion checks failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.QuestionTransitionChecks

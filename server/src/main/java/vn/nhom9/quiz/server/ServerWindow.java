@@ -47,6 +47,12 @@ public final class ServerWindow extends JFrame {
     private final DefaultTableModel resultModel=model(new Class<?>[]{String.class,String.class,Integer.class,Integer.class,Integer.class,Double.class,Instant.class},"Mã sinh viên","Họ và tên","Đúng","Sai","Bỏ trống","Điểm","Hoàn tất");
     private final JTable sessionTable=table(sessionModel,new int[]{110,170,160,160,90});
     private final JTable resultTable=table(resultModel,new int[]{100,170,55,55,70,65,135});
+    private final JTextField resultSearch=Theme.compactField("","Tìm mã SV hoặc họ tên...");
+    private final JComboBox<String> scoreFilter=new SourceComboBox("Tất cả điểm","Đạt · từ 5 điểm","Dưới 5 điểm");
+    private final JLabel resultCount=dynamicLabel("Hiển thị 0 / 0 kết quả",11,Theme.MUTED,false);
+    private final ActionButton exportResults=ActionButton.secondary("Xuất CSV");
+    private final ActionButton notice=ActionButton.secondary("Gửi thông báo");
+    private final ActionButton bank=ActionButton.secondary("Ngân hàng câu hỏi");
     private final JPanel sessions=new JPanel(new CardLayout());
     private final JPanel results=new JPanel(new CardLayout());
     private final JPanel pages=new JPanel(new CardLayout());
@@ -56,15 +62,20 @@ public final class ServerWindow extends JFrame {
     private final JButton[] nav=new JButton[3];
     private final NavRail navigation=new NavRail();
     private final JLabel liveBadge=dynamicLabel("NGOẠI TUYẾN",10,Theme.MUTED,true);
+    private final Component headingGap=Box.createVerticalStrut(20),statsGap=Box.createVerticalStrut(16),sectionGap=Box.createVerticalStrut(5);
+    private RoundedPanel controlsCard,workspaceCard;
+    private JPanel controlBody,statsRow,workspaceHead;
     private boolean busy,disposed;
     private int currentPage;
     private JCheckBox reducedMotionBox;
     private List<ExamResult> currentResults=List.of();
-    private ActionButton detailButton,exportButton;
-    private JTextField searchField;
+    private final JTextField searchField=resultSearch;
+    private boolean exporting;
+    private QuestionBankDialog bankDialog;
+    private JDialog noticeDialog;
 
     public ServerWindow(int initialPort,boolean demo,int seconds){
-        super("ExamFlow — Máy chủ thi trắc nghiệm TCP | Nhóm 9 | Marlo 1.3.3");
+        super("ExamFlow — Máy chủ thi trắc nghiệm TCP | Nhóm 9 | Marlo 1.4.2");
         this.seconds=seconds;
         liveBadge.setIcon(new Icon(){
             public int getIconWidth(){return 8;}
@@ -87,13 +98,15 @@ public final class ServerWindow extends JFrame {
         sidebarScroll.getViewport().setOpaque(false);sidebarScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         sidebarScroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);sidebarScroll.getVerticalScrollBar().setUnitIncrement(20);
         root.add(sidebarScroll,BorderLayout.WEST);
-        JPanel main=new JPanel(new BorderLayout(0,14));main.setOpaque(false);main.add(MotionPanel.wrap(topbar(),"topbar"),BorderLayout.NORTH);
-        JPanel body=new JPanel(new BorderLayout(0,14));body.setOpaque(false);
-        JPanel upper=Theme.column();upper.add(heading());upper.add(Box.createVerticalStrut(12));upper.add(controls());upper.add(Box.createVerticalStrut(12));upper.add(stats());
+        JPanel main=new JPanel(new BorderLayout(0,17));main.setOpaque(false);main.add(MotionPanel.wrap(topbar(),"topbar"),BorderLayout.NORTH);
+        JPanel body=new JPanel(new BorderLayout(0,19));body.setOpaque(false);
+        JPanel upper=Theme.column();upper.add(heading());upper.add(headingGap);upper.add(controls());upper.add(statsGap);upper.add(stats());
         body.add(upper,BorderLayout.NORTH);body.add(workspace(),BorderLayout.CENTER);body.add(footer(),BorderLayout.SOUTH);
         motion.add(body);JScrollPane bodyScroll=scroll(motion);bodyScroll.setOpaque(false);bodyScroll.getViewport().setOpaque(false);bodyScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         main.add(bodyScroll,BorderLayout.CENTER);root.add(main,BorderLayout.CENTER);setContentPane(root);
         start.addActionListener(e->startServer());stop.addActionListener(e->stopServer(false));stop.setEnabled(false);
+        notice.addActionListener(e->composeNotice());notice.setEnabled(false);
+        bank.addActionListener(e->openBank());bank.setEnabled(false);
         refresher=new javax.swing.Timer(750,e->refresh());refresher.start();
         selectPage(0);reserveLabelSpace(root);Theme.applyTo(root);motion.reveal();
     }
@@ -111,7 +124,8 @@ public final class ServerWindow extends JFrame {
             final int selected=i;
             nav[i]=navigation.addAction(names[i],icons[i],()->selectPage(selected));
         }
-        inside.add(navigation);
+        inside.add(navigation);inside.add(Box.createVerticalStrut(10));
+        bank.setFont(Theme.font(12,Font.BOLD));bank.setMaximumSize(new Dimension(Integer.MAX_VALUE,38));bank.setPreferredSize(new Dimension(196,38));bank.setToolTipText("Khởi động Server để quản lý ngân hàng theo nguồn dữ liệu.");inside.add(bank);
         inside.add(Box.createVerticalGlue());inside.add(Box.createVerticalStrut(10));
         RoundedPanel note=new RoundedPanel(Theme.WELL,24);note.setBorder(new EmptyBorder(12,14,12,14));JPanel notes=Theme.column();notes.add(Theme.label("NHÓM 09 · ĐỀ TÀI 02",10,Theme.MUTED,true));notes.add(Box.createVerticalStrut(6));notes.add(Theme.label("Java Server",17,Theme.INK,true));notes.add(Box.createVerticalStrut(3));notes.add(Theme.label("TCP / Đa luồng / JDBC",11,Theme.MUTED,false));note.add(notes);note.setMaximumSize(new Dimension(Integer.MAX_VALUE,92));inside.add(note);inside.add(Box.createVerticalStrut(10));
         ActionButton help=ActionButton.secondary("Hướng dẫn vận hành");help.setFont(Theme.font(12,Font.BOLD));help.setMaximumSize(new Dimension(Integer.MAX_VALUE,38));help.setPreferredSize(new Dimension(196,38));help.addActionListener(e->help());inside.add(help);shell.add(inside);side.add(shell);side.add(Box.createVerticalStrut(10));
@@ -140,8 +154,8 @@ public final class ServerWindow extends JFrame {
         heading.add(Theme.label("Kết nối thí sinh, theo dõi tiến độ và ghi nhận từng kết quả.",13,Theme.MUTED,false));return heading;
     }
     private JComponent controls(){
-        RoundedPanel card=new RoundedPanel(Theme.CARD,22);card.setBorder(new EmptyBorder(14,20,12,20));
-        JPanel body=new JPanel(new BorderLayout(0,11));body.setOpaque(false);
+        RoundedPanel card=new RoundedPanel(Theme.CARD,22);controlsCard=card;card.setBorder(new EmptyBorder(14,20,12,20));
+        JPanel body=new JPanel(new BorderLayout(0,11));controlBody=body;body.setOpaque(false);
         JPanel row=new JPanel(new ResponsiveControlLayout());row.setOpaque(false);
         port.setPreferredSize(new Dimension(90,46));port.setDisabledTextColor(Theme.MUTED);mode.setPreferredSize(new Dimension(205,46));
         row.add(labeled("CỔNG TCP",port));row.add(labeled("NGUỒN DỮ LIỆU",mode));
@@ -150,7 +164,7 @@ public final class ServerWindow extends JFrame {
     }
     private static JPanel labeled(String text,JComponent input){JPanel p=new JPanel(new BorderLayout(0,7));p.setOpaque(false);JLabel label=Theme.label(text,10,Theme.MUTED,true);label.setLabelFor(input);p.add(label,BorderLayout.NORTH);p.add(input);return p;}
     private JComponent stats(){
-        JPanel row=new JPanel(new AdaptiveStatsLayout());row.setOpaque(false);row.add(stat(countConnected,"Đang kết nối","Số Client hiện có",Theme.CARD));row.add(stat(countActive,"Đang làm bài",seconds+" giây cho mỗi câu",Theme.CARD));row.add(stat(countCompleted,"Đã hoàn thành","Trong lần chạy Server này",Theme.PEACH));row.setMaximumSize(new Dimension(Integer.MAX_VALUE,420));return row;
+        JPanel row=new JPanel(new AdaptiveStatsLayout());statsRow=row;row.setOpaque(false);row.add(stat(countConnected,"Đang kết nối","Số Client hiện có",Theme.CARD));row.add(stat(countActive,"Đang làm bài",seconds+" giây cho mỗi câu",Theme.CARD));row.add(stat(countCompleted,"Đã hoàn thành","Trong lần chạy Server này",Theme.PEACH));row.setMaximumSize(new Dimension(Integer.MAX_VALUE,420));return row;
     }
     private static final class ResponsiveControlLayout implements LayoutManager {
         private static final int GAP=12,STACK_THRESHOLD=640;
@@ -219,31 +233,75 @@ public final class ServerWindow extends JFrame {
     }
     private static JComponent stat(JLabel value,String title,String subtitle,Color fill){RoundedPanel card=new RoundedPanel(fill,22);card.setBorder(new EmptyBorder(13,16,13,14));JPanel body=new JPanel(new BorderLayout(0,3));body.setOpaque(false);body.add(value,BorderLayout.WEST);JPanel words=Theme.column();words.setBorder(new EmptyBorder(5,12,0,0));words.add(Theme.label(title,13,Theme.INK,true));words.add(Box.createVerticalStrut(4));words.add(Theme.label(subtitle,10,Theme.MUTED,false));body.add(words);card.add(body);return card;}
     private JComponent workspace(){
-        RoundedPanel card=new RoundedPanel(Theme.CARD,22);card.setBorder(new EmptyBorder(18,20,16,20));JPanel head=new JPanel(new BorderLayout());head.setOpaque(false);
-        JPanel titles=Theme.column();titles.add(sectionTitle);titles.add(Box.createVerticalStrut(5));titles.add(sectionNote);head.add(titles);head.add(liveBadge,BorderLayout.EAST);head.setBorder(new EmptyBorder(0,0,15,0));card.add(head,BorderLayout.NORTH);
+        RoundedPanel card=new RoundedPanel(Theme.CARD,22);workspaceCard=card;card.setBorder(new EmptyBorder(18,20,16,20));JPanel head=new JPanel(new BorderLayout());workspaceHead=head;head.setOpaque(false);
+        JPanel titles=Theme.column();titles.add(sectionTitle);titles.add(sectionGap);titles.add(sectionNote);head.add(titles);head.add(liveBadge,BorderLayout.EAST);head.setBorder(new EmptyBorder(0,0,15,0));card.add(head,BorderLayout.NORTH);
         sessions.setOpaque(false);sessions.add(scroll(sessionTable),"TABLE");sessions.add(empty("Chưa có thí sinh kết nối","Khởi động Server, sau đó mở Client và nhập IP/cổng tương ứng."),"EMPTY");
         results.setOpaque(false);results.add(scroll(resultTable),"TABLE");results.add(empty("Kết quả sẽ xuất hiện tại đây","Khi một thí sinh hoàn tất 10 câu, Server sẽ cập nhật bảng điểm."),"EMPTY");
-        searchField=Theme.compactField("","Tìm mã SV hoặc họ tên...");searchField.setPreferredSize(new Dimension(230,40));searchField.setMaximumSize(new Dimension(250,40));
-        searchField.setToolTipText("Lọc theo Mã sinh viên hoặc Họ tên");
-        searchField.getAccessibleContext().setAccessibleName("Tìm kiếm Mã sinh viên hoặc Họ tên");
-        searchField.getDocument().addDocumentListener(new DocumentListener(){
-            public void insertUpdate(DocumentEvent e){applyFilter();}
-            public void removeUpdate(DocumentEvent e){applyFilter();}
-            public void changedUpdate(DocumentEvent e){applyFilter();}
-        });
-        detailButton=ActionButton.secondary("Xem chi tiết");detailButton.setFont(Theme.font(11,Font.BOLD));detailButton.setPreferredSize(new Dimension(130,40));detailButton.setEnabled(false);detailButton.addActionListener(e->openSelectedResult());
-        exportButton=ActionButton.secondary("Xuất CSV");exportButton.setFont(Theme.font(11,Font.BOLD));exportButton.setPreferredSize(new Dimension(115,40));exportButton.setEnabled(false);exportButton.addActionListener(e->exportResultsCsv());
-        resultTable.getSelectionModel().addListSelectionListener(e->{if(!e.getValueIsAdjusting())updateResultButtons();});
+        results.add(empty("Không có kết quả phù hợp","Thử thay đổi từ khóa hoặc bộ lọc điểm."),"FILTER_EMPTY");
         resultTable.addMouseListener(new MouseAdapter(){@Override public void mouseClicked(MouseEvent e){if(e.getClickCount()==2&&resultTable.getSelectedRow()>=0)openSelectedResult();}});
-        JPanel resultActions=new JPanel(new BorderLayout(10,0));resultActions.setOpaque(false);
-        JPanel filterGroup=Theme.row(8);filterGroup.add(Theme.label("Lọc nhanh:",11,Theme.MUTED,true));filterGroup.add(searchField);
-        JPanel resultButtons=Theme.row(8);resultButtons.add(detailButton);resultButtons.add(exportButton);
-        resultActions.add(filterGroup,BorderLayout.WEST);resultActions.add(resultButtons,BorderLayout.EAST);
-        JPanel resultsPage=new JPanel(new BorderLayout(0,10));resultsPage.setOpaque(false);resultsPage.add(results,BorderLayout.CENTER);resultsPage.add(resultActions,BorderLayout.SOUTH);
+        JPanel sessionPage=new JPanel(new BorderLayout(0,10));sessionPage.setOpaque(false);sessionPage.add(sessions);
+        JPanel sessionActions=Theme.row(10);notice.setFont(Theme.font(11,Font.BOLD));notice.setPreferredSize(new Dimension(158,36));sessionActions.add(notice);sessionActions.add(Theme.label("Gửi đến mọi Client đang kết nối.",11,Theme.MUTED,false));sessionPage.add(sessionActions,BorderLayout.SOUTH);
         log.setEditable(false);log.setFont(new Font("Consolas",Font.PLAIN,12));log.setBackground(Theme.WELL);log.setForeground(Theme.INK);log.setLineWrap(true);log.setWrapStyleWord(true);log.setBorder(new EmptyBorder(14,14,14,14));
         JPanel logPage=new JPanel(new BorderLayout(0,10));logPage.setOpaque(false);logPage.add(scroll(log));ActionButton clear=ActionButton.secondary("Xóa nhật ký hiển thị");clear.setFont(Theme.font(11,Font.BOLD));clear.setPreferredSize(new Dimension(200,36));clear.addActionListener(e->log.setText(""));JPanel logActions=Theme.row(0);logActions.add(clear);logActions.add(Theme.label("  Không xóa dữ liệu bài thi.",11,Theme.MUTED,false));logPage.add(logActions,BorderLayout.SOUTH);
-        pages.setOpaque(false);pages.add(sessions,"SESSIONS");pages.add(resultsPage,"RESULTS");pages.add(logPage,"LOG");card.add(pages);card.setMinimumSize(new Dimension(400,210));return card;
+        pages.setOpaque(false);pages.add(sessionPage,"SESSIONS");pages.add(resultsPage(),"RESULTS");pages.add(logPage,"LOG");card.add(pages);card.setMinimumSize(new Dimension(400,210));return card;
     }
+    private JComponent resultsPage(){
+        JPanel page=new JPanel(new BorderLayout(0,6));page.setOpaque(false);
+        JPanel tools=new JPanel(new BorderLayout(10,0));tools.setOpaque(false);
+        resultSearch.setName("result-search");resultSearch.setToolTipText("Tìm mã sinh viên hoặc họ tên; không phân biệt dấu và chữ hoa.");resultSearch.getAccessibleContext().setAccessibleName("Tìm mã sinh viên hoặc họ tên");resultSearch.setPreferredSize(new Dimension(230,40));
+        JLabel find=Theme.label("Tìm thí sinh",11,Theme.MUTED,true);find.setLabelFor(resultSearch);JPanel query=new JPanel(new BorderLayout(9,0));query.setOpaque(false);query.add(find,BorderLayout.WEST);query.add(resultSearch);tools.add(query);
+        JPanel actions=new JPanel(new BorderLayout(10,0));actions.setOpaque(false);scoreFilter.setName("result-score-filter");scoreFilter.setFont(Theme.font(11,Font.PLAIN));scoreFilter.setPreferredSize(new Dimension(162,40));scoreFilter.getAccessibleContext().setAccessibleName("Lọc điểm kết quả");actions.add(scoreFilter);
+        exportResults.setName("export-results");exportResults.setFont(Theme.font(11,Font.BOLD));exportResults.setPreferredSize(new Dimension(112,40));actions.add(exportResults,BorderLayout.EAST);tools.add(actions,BorderLayout.EAST);page.add(tools,BorderLayout.NORTH);page.add(results);page.add(resultCount,BorderLayout.SOUTH);
+        resultTable.setRowHeight(40);resultTable.getTableHeader().setPreferredSize(new Dimension(600,34));
+        resultSearch.getDocument().addDocumentListener(new DocumentListener(){public void insertUpdate(DocumentEvent e){filterResults();}public void removeUpdate(DocumentEvent e){filterResults();}public void changedUpdate(DocumentEvent e){filterResults();}});
+        scoreFilter.addActionListener(e->filterResults());exportResults.addActionListener(e->exportResults());
+        resultTable.getRowSorter().addRowSorterListener(e->updateResultCount());filterResults();return page;
+    }
+    @SuppressWarnings("unchecked") private void filterResults(){
+        TableRowSorter<DefaultTableModel> sorter=(TableRowSorter<DefaultTableModel>)resultTable.getRowSorter();
+        sorter.setRowFilter(ResultsFilter.create(resultSearch.getText(),ResultsFilter.Score.values()[Math.max(0,scoreFilter.getSelectedIndex())]));updateResultCount();
+    }
+    private void updateResultCount(){
+        int visible=resultTable.getRowCount(),total=resultModel.getRowCount();resultCount.setText("Hiển thị "+visible+" / "+total+" kết quả");
+        exportResults.setEnabled(!exporting&&visible>0);((CardLayout)results.getLayout()).show(results,total==0?"EMPTY":visible==0?"FILTER_EMPTY":"TABLE");
+    }
+    private void exportResults(){
+        if(exporting)return;List<ResultCsv.Row> snapshot=ResultCsv.snapshot(resultTable);
+        if(snapshot.isEmpty()){status("Không có kết quả đang hiển thị để xuất.",false);return;}
+        JFileChooser chooser=new JFileChooser();chooser.setDialogTitle("Xuất "+snapshot.size()+" kết quả đang hiển thị");chooser.setFileFilter(new FileNameExtensionFilter("CSV UTF-8 (*.csv)","csv"));chooser.setAcceptAllFileFilterUsed(false);chooser.setSelectedFile(new java.io.File("ket-qua-"+LocalDate.now()+".csv"));
+        if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;
+        Path selected=chooser.getSelectedFile().toPath().toAbsolutePath();if(!selected.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".csv"))selected=selected.resolveSibling(selected.getFileName()+".csv");
+        if(Files.exists(selected)&&!MarloModal.confirm(this,"Ghi đè tệp CSV?","Tệp đã tồn tại. Ghi đè bằng "+snapshot.size()+" kết quả đang hiển thị?","Ghi đè","Hủy"))return;
+        final Path target=selected;exporting=true;updateResultCount();status("Đang xuất "+snapshot.size()+" kết quả…",false);
+        new SwingWorker<Void,Void>(){
+            protected Void doInBackground()throws Exception{ResultCsv.writeAtomic(target,snapshot);return null;}
+            protected void done(){exporting=false;if(disposed)return;try{get();status("Đã xuất "+snapshot.size()+" kết quả theo thứ tự đang hiển thị · "+target.getFileName(),false);}catch(Exception error){status("Không thể ghi CSV. Kiểm tra quyền thư mục và tệp có đang mở không.",true);appendLog("Xuất CSV thất bại: "+rootCause(error).getClass().getSimpleName());}updateResultCount();}
+        }.execute();
+    }
+    private void composeNotice(){
+        ExamServer target=server;if(target==null||!target.isRunning()){status("Khởi động Server trước khi gửi thông báo.",true);return;}
+        if(noticeDialog!=null&&noticeDialog.isDisplayable()){noticeDialog.toFront();return;}
+        JDialog dialog=new JDialog(this,"Thông báo đến Client",Dialog.ModalityType.DOCUMENT_MODAL);noticeDialog=dialog;
+        dialog.setName("server-notice-dialog");dialog.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        RoundedPanel card=new RoundedPanel(Theme.CARD,26);card.setBorder(new EmptyBorder(24,26,22,26));JPanel body=new JPanel(new BorderLayout(0,16));body.setOpaque(false);
+        JPanel heading=Theme.column();heading.add(Theme.label("Thông báo từ phòng điều hành",22,Theme.INK,true));heading.add(Box.createVerticalStrut(7));heading.add(Theme.label("Gửi đến mọi Client hiện kết nối · Không thay đổi thời gian bài thi.",12,Theme.MUTED,false));body.add(heading,BorderLayout.NORTH);
+        JTextArea text=new JTextArea(6,38);text.setName("notice-text");text.setFont(Theme.font(14,Font.PLAIN));text.setLineWrap(true);text.setWrapStyleWord(true);text.setBackground(Theme.WELL);text.setForeground(Theme.INK);text.setBorder(new EmptyBorder(12,14,12,14));text.getAccessibleContext().setAccessibleName("Nội dung thông báo tối đa 1000 ký tự");body.add(scroll(text));
+        JLabel remaining=Theme.label("0 / 1000 ký tự",11,Theme.MUTED,false);remaining.setName("notice-validation");ActionButton send=ActionButton.primary("Gửi thông báo"),cancel=ActionButton.secondary("Hủy");send.setName("notice-send");send.setEnabled(false);final boolean[] sending={false};
+        JPanel bottom=Theme.column();bottom.add(remaining);bottom.add(Box.createVerticalStrut(13));JPanel actions=Theme.row(10);actions.add(send);actions.add(cancel);bottom.add(actions);body.add(bottom,BorderLayout.SOUTH);card.add(body);JPanel outer=new JPanel(new BorderLayout());outer.setBackground(Theme.BG);outer.setBorder(new EmptyBorder(12,12,12,12));outer.add(card);dialog.setContentPane(outer);
+        Runnable close=()->{if(!sending[0])dialog.dispose();};cancel.addActionListener(e->close.run());dialog.addWindowListener(new WindowAdapter(){@Override public void windowClosing(WindowEvent e){close.run();}@Override public void windowClosed(WindowEvent e){if(noticeDialog==dialog)noticeDialog=null;}});
+        text.getDocument().addDocumentListener(new DocumentListener(){private void update(){String value=noticeText(text.getText());boolean valid=validNotice(value);remaining.setText(value.length()+" / 1000 ký tự"+(value.isEmpty()?" · Nhập nội dung để gửi.":!valid?" · Nội dung quá dài hoặc có ký tự điều khiển.":""));remaining.setForeground(!value.isEmpty()&&!valid?Theme.BAD:Theme.MUTED);send.setEnabled(!sending[0]&&valid);}public void insertUpdate(DocumentEvent e){update();}public void removeUpdate(DocumentEvent e){update();}public void changedUpdate(DocumentEvent e){update();}});
+        send.addActionListener(e->{String value=noticeText(text.getText());if(sending[0]||!validNotice(value))return;sending[0]=true;send.setEnabled(false);cancel.setEnabled(false);text.setEditable(false);remaining.setText("Đang gửi thông báo…");new SwingWorker<Integer,Void>(){protected Integer doInBackground(){return target.broadcast(value);}protected void done(){sending[0]=false;try{int count=get();dialog.dispose();if(!disposed)status("Đã xếp hàng thông báo đến "+count+" Client đang kết nối.",false);}catch(Exception error){if(disposed)return;text.setEditable(true);cancel.setEnabled(true);send.setEnabled(true);remaining.setForeground(Theme.BAD);remaining.setText("Chưa gửi được. Kiểm tra Server và thử lại.");}}}.execute();});
+        dialog.getRootPane().setDefaultButton(send);dialog.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE,0),"close");dialog.getRootPane().getActionMap().put("close",new AbstractAction(){public void actionPerformed(ActionEvent e){close.run();}});
+        Theme.applyTo(outer);dialog.pack();dialog.setMinimumSize(new Dimension(580,370));dialog.setLocationRelativeTo(this);SwingUtilities.invokeLater(text::requestFocusInWindow);dialog.setVisible(true);
+    }
+    private static String noticeText(String text){return text.replace("\r\n","\n").replace('\r','\n').strip();}
+    private static boolean validNotice(String text){return !text.isBlank()&&text.length()<=1000&&text.codePoints().noneMatch(c->Character.isISOControl(c)&&c!='\n');}
+    private void openBank(){
+        ExamServer current=server;if(current==null){status("Khởi động Server trước khi quản lý ngân hàng câu hỏi.",true);return;}
+        if(bankDialog==null||!bankDialog.isDisplayable())bankDialog=new QuestionBankDialog(this,current.isDemo(),current.questionBank());
+        bankDialog.setVisible(true);bankDialog.toFront();
+    }
+    private static Throwable rootCause(Throwable error){while(error.getCause()!=null)error=error.getCause();return error;}
     private static JComponent footer(){JPanel p=new JPanel(new BorderLayout());p.setOpaque(false);p.add(Theme.label("EXAMFLOW  /  NHÓM 09",9,Theme.MUTED,true));p.add(Theme.label("10 câu hỏi · Chấm điểm tại Server · Ghi từng câu trả lời",10,Theme.MUTED,false),BorderLayout.EAST);return p;}
     private static JPanel empty(String title,String subtitle){JPanel p=new JPanel(new GridBagLayout());p.setOpaque(false);JPanel words=Theme.column();JLabel mark=Theme.label("—",28,new Color(0xC2C4CA),false);mark.setAlignmentX(Component.CENTER_ALIGNMENT);words.add(mark);words.add(Box.createVerticalStrut(4));words.add(Theme.label(title,17,Theme.INK,true));words.add(Box.createVerticalStrut(5));words.add(Theme.label(subtitle,11,Theme.MUTED,false));p.add(words);return p;}
     private static JScrollPane scroll(JComponent component){JScrollPane pane=new JScrollPane(component);if(component instanceof JTable table){pane.setColumnHeaderView(table.getTableHeader());pane.getColumnHeader().setOpaque(false);}pane.setBorder(new EmptyBorder(0,0,0,0));pane.setViewportBorder(null);pane.setOpaque(false);pane.setBackground(Theme.CARD);pane.getViewport().setBackground(Theme.CARD);pane.getVerticalScrollBar().setUnitIncrement(22);return pane;}
@@ -292,10 +350,21 @@ public final class ServerWindow extends JFrame {
     }
     private void applyPage(int selected){
         currentPage=selected;((CardLayout)pages.getLayout()).show(pages,new String[]{"SESSIONS","RESULTS","LOG"}[selected]);
+        compactResults(selected==1);
         String[] titles={"Thí sinh đang kết nối","Kết quả đã hoàn thành","Nhật ký hoạt động"};String[] notes={"Danh sách được cập nhật trực tiếp từ Java Server.","Bảng điểm của lần chạy hiện tại; dữ liệu SQL vẫn được lưu trong CSDL.","Sự kiện kết nối và bài thi; không hiển thị mật khẩu SQL."};sectionTitle.setText(titles[selected]);sectionNote.setText(notes[selected]);
         navigation.select(selected);
         refresh();
     }
+    private void compactResults(boolean compact){
+        // The results toolbar must leave complete result rows visible even at the supported minimum size.
+        setGap(headingGap,compact?12:20);setGap(statsGap,compact?10:16);
+        controlsCard.setBorder(new EmptyBorder(compact?11:18,20,compact?11:16,20));((BorderLayout)controlBody.getLayout()).setVgap(compact?8:11);
+        controlsCard.setMaximumSize(new Dimension(Integer.MAX_VALUE,compact?110:122));controlsCard.setMinimumSize(new Dimension(0,compact?110:122));
+        int height=compact?68:112;statsRow.setPreferredSize(new Dimension(900,height));statsRow.setMinimumSize(new Dimension(0,height));statsRow.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));
+        sectionNote.setVisible(!compact);sectionGap.setVisible(!compact);workspaceHead.setBorder(new EmptyBorder(0,0,compact?8:15,0));workspaceCard.setBorder(new EmptyBorder(compact?12:18,20,compact?12:16,20));
+        resultCount.setToolTipText(sectionNote.getText());getContentPane().revalidate();
+    }
+    private static void setGap(Component gap,int height){gap.setMinimumSize(new Dimension(0,height));gap.setPreferredSize(new Dimension(0,height));gap.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));}
     public void startServer(){
         if(disposed||busy||(server!=null&&server.isRunning()))return;
         int selectedPort;
@@ -304,7 +373,7 @@ public final class ServerWindow extends JFrame {
         boolean selectedDemo=mode.getSelectedIndex()==1;setBusy(true);status("Đang mở cổng TCP…",false);
         new SwingWorker<ExamServer,Void>(){
             protected ExamServer doInBackground()throws Exception{ExamServer candidate=new ExamServer(selectedPort,selectedDemo,seconds,ServerWindow.this::appendLog);try{candidate.start();return candidate;}catch(Exception error){candidate.close();throw error;}}
-            protected void done(){try{ExamServer started=get();if(disposed){closeAsync(started);return;}server=started;badge.setText(selectedDemo?"DEMO · ĐANG HOẠT ĐỘNG":"SQL SERVER · ĐANG HOẠT ĐỘNG");badge.setForeground(Theme.GOOD);sidebarState.setText("Đang lắng nghe · "+server.port());sidebarState.setForeground(Theme.GOOD);status("Đã mở cổng "+server.port()+(selectedDemo?" · DEMO chỉ lưu trong bộ nhớ.":" · Chờ Client gửi cấu hình SQL."),false);}catch(Exception error){if(disposed)return;server=null;badge.setText("CHƯA KHỞI ĐỘNG");badge.setForeground(Theme.BAD);status("Không mở được Server. Kiểm tra cổng có đang được ứng dụng khác dùng không.",true);Throwable cause=error.getCause()==null?error:error.getCause();appendLog("Khởi động thất bại: "+cause.getClass().getSimpleName());}finally{if(disposed)busy=false;else{setBusy(false);refresh();}}}
+            protected void done(){try{ExamServer started=get();if(disposed){closeAsync(started);return;}if(bankDialog!=null){bankDialog.dispose();bankDialog=null;}server=started;badge.setText(selectedDemo?"DEMO · ĐANG HOẠT ĐỘNG":"SQL SERVER · ĐANG HOẠT ĐỘNG");badge.setForeground(Theme.GOOD);sidebarState.setText("Đang lắng nghe · "+server.port());sidebarState.setForeground(Theme.GOOD);status("Đã mở cổng "+server.port()+(selectedDemo?" · DEMO chỉ lưu trong bộ nhớ.":" · Chờ Client gửi cấu hình SQL."),false);}catch(Exception error){if(disposed)return;server=null;badge.setText("CHƯA KHỞI ĐỘNG");badge.setForeground(Theme.BAD);status("Không mở được Server. Kiểm tra cổng có đang được ứng dụng khác dùng không.",true);Throwable cause=error.getCause()==null?error:error.getCause();appendLog("Khởi động thất bại: "+cause.getClass().getSimpleName());}finally{if(disposed)busy=false;else{setBusy(false);refresh();}}}
         }.execute();
     }
     private void stopServer(boolean closeWindow){
@@ -317,7 +386,7 @@ public final class ServerWindow extends JFrame {
         new SwingWorker<Void,Void>(){protected Void doInBackground(){current.close();return null;}protected void done(){setBusy(false);badge.setText("ĐÃ DỪNG SERVER");badge.setForeground(Theme.MUTED);sidebarState.setText("Đang ngoại tuyến");sidebarState.setForeground(Theme.MUTED);status("Server đã dừng. Có thể xem lại bảng điểm của lần chạy vừa rồi.",false);refresh();if(closeWindow)dispose();}}.execute();
     }
     private void requestClose(){if(busy){status("Đang xử lý thay đổi trạng thái Server; chờ hoàn tất rồi đóng cửa sổ.",true);return;}stopServer(true);}
-    private void setBusy(boolean value){busy=value;boolean running=server!=null&&server.isRunning();port.setEnabled(!value&&!running);mode.setEnabled(!value&&!running);start.setEnabled(!value&&!running);stop.setEnabled(!value&&running);}
+    private void setBusy(boolean value){busy=value;boolean running=server!=null&&server.isRunning();port.setEnabled(!value&&!running);mode.setEnabled(!value&&!running);start.setEnabled(!value&&!running);stop.setEnabled(!value&&running);notice.setEnabled(!value&&running);bank.setEnabled(!value&&server!=null);}
     private void status(String text,boolean error){inlineStatus.setText(text);inlineStatus.setForeground(error?Theme.BAD:Theme.MUTED);}
     private void appendLog(String text){
         if(!SwingUtilities.isEventDispatchThread()){SwingUtilities.invokeLater(()->appendLog(text));return;}
@@ -329,11 +398,12 @@ public final class ServerWindow extends JFrame {
     private void refresh(){
         ExamServer current=server;
         boolean running=current!=null&&current.isRunning();liveBadge.setText(running?"LIVE":"NGOẠI TUYẾN");liveBadge.setForeground(running?Theme.GOOD:Theme.MUTED);
-        if(currentPage==1)sectionNote.setText(current!=null&&current.isDemo()?"DEMO: bảng điểm chỉ nằm trong bộ nhớ của lần chạy này.":"Bảng điểm của lần chạy hiện tại; dữ liệu SQL được lưu trong CSDL.");
+        notice.setEnabled(!busy&&running);bank.setEnabled(!busy&&current!=null);
+        if(currentPage==1){sectionNote.setText(current!=null&&current.isDemo()?"DEMO: bảng điểm chỉ nằm trong bộ nhớ của lần chạy này.":"Bảng điểm của lần chạy hiện tại; dữ liệu SQL được lưu trong CSDL.");resultCount.setToolTipText(sectionNote.getText());}
         countConnected.setText(Integer.toString(current==null?0:current.connectedCount()));countActive.setText(Integer.toString(current==null?0:current.activeCount()));countCompleted.setText(Integer.toString(current==null?0:current.completedCount()));
         List<String[]> connected=current==null?List.of():current.sessions();
         updateSessions(connected);List<ExamResult> finished=current==null?List.of():current.results();updateResults(finished);
-        ((CardLayout)sessions.getLayout()).show(sessions,connected.isEmpty()?"EMPTY":"TABLE");((CardLayout)results.getLayout()).show(results,finished.isEmpty()?"EMPTY":"TABLE");
+        ((CardLayout)sessions.getLayout()).show(sessions,connected.isEmpty()?"EMPTY":"TABLE");updateResultCount();
     }
     private void updateSessions(List<String[]> rows){
         Object[][] values=new Object[rows.size()][5];for(int i=0;i<rows.size();i++){String[] r=rows.get(i);values[i]=new Object[]{r[0],r[1],r[2],stateName(r[3]),r[4]};}
@@ -343,23 +413,7 @@ public final class ServerWindow extends JFrame {
         currentResults=List.copyOf(rows);
         Object[][] values=new Object[rows.size()][7];for(int i=0;i<rows.size();i++){ExamResult r=rows.get(i);values[i]=new Object[]{r.student().id(),r.student().fullName(),r.correct(),r.incorrect(),r.skipped(),r.score(),Instant.ofEpochMilli(r.finishedAt())};}
         replaceIfChanged(resultModel,values);
-        updateResultButtons();
-    }
-    private void applyFilter(){
-        String query=searchField==null?"":searchField.getText().strip();
-        RowFilter<DefaultTableModel,Integer> filter=query.isEmpty()?null:RowFilter.regexFilter("(?iu)"+Pattern.quote(query),0,1);
-        if(resultTable.getRowSorter() instanceof TableRowSorter<?> sorter){
-            @SuppressWarnings("unchecked") TableRowSorter<DefaultTableModel> typed=(TableRowSorter<DefaultTableModel>)sorter;
-            typed.setRowFilter(filter);
-        }
-        updateResultButtons();
-    }
-    private void updateResultButtons(){
-        if(exportButton!=null)exportButton.setEnabled(!currentResults.isEmpty());
-        if(detailButton!=null){
-            int viewRow=resultTable.getSelectedRow();
-            detailButton.setEnabled(viewRow>=0&&findResultForRow(resultTable.convertRowIndexToModel(viewRow))!=null);
-        }
+        updateResultCount();
     }
     private ExamResult findResultForRow(int modelRow){
         if(modelRow<0||modelRow>=resultModel.getRowCount())return null;
@@ -379,25 +433,6 @@ public final class ServerWindow extends JFrame {
         MarloModal.information(this,"Chi tiết bài thi — "+selected.student().id(),
                 selected.student().fullName()+" · "+String.format(Locale.US,"%.1f",selected.score())+"/10 · "+selected.storageMode(),
                 formatResultDetail(selected));
-    }
-    private void exportResultsCsv(){
-        if(currentResults.isEmpty()){status("Chưa có kết quả để xuất CSV.",true);return;}
-        JFileChooser chooser=new JFileChooser();
-        chooser.setDialogTitle("Xuất bảng điểm ExamFlow (CSV)");
-        chooser.setFileFilter(new FileNameExtensionFilter("CSV (*.csv)","csv"));
-        String stamp=LocalDateTime.now(ZoneId.of("Asia/Bangkok")).format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
-        chooser.setSelectedFile(new java.io.File("ExamFlow-KetQua-"+stamp+".csv"));
-        if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;
-        Path path=chooser.getSelectedFile().toPath();
-        if(!path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".csv"))
-            path=path.resolveSibling(path.getFileName()+".csv");
-        try{
-            byte[] content=("\uFEFF"+formatResultsCsv(currentResults)).getBytes(StandardCharsets.UTF_8);
-            Files.write(path,content);
-            status("Đã xuất "+currentResults.size()+" kết quả ra "+path.getFileName(),false);
-        }catch(IOException error){
-            status("Không thể ghi file CSV: "+error.getMessage(),true);
-        }
     }
     static String formatResultDetail(ExamResult result){
         StringBuilder sb=new StringBuilder();
@@ -452,7 +487,7 @@ public final class ServerWindow extends JFrame {
     public void replayAnimations(){MotionPanel.replayAll(getContentPane());navigation.replayPill();}
     public void finishAnimations(){MotionPanel.finishAll(getContentPane());navigation.finish();}
     private static void closeAsync(ExamServer current){if(current!=null)new SwingWorker<Void,Void>(){protected Void doInBackground(){current.close();return null;}}.execute();}
-    @Override public void dispose(){if(disposed)return;disposed=true;MarloModal.dismiss(this);ThemeReveal.finish(this);refresher.stop();finishAnimations();closeAsync(server);super.dispose();}
+    @Override public void dispose(){if(disposed)return;disposed=true;if(bankDialog!=null)bankDialog.dispose();if(noticeDialog!=null)noticeDialog.dispose();MarloModal.dismiss(this);ThemeReveal.finish(this);refresher.stop();finishAnimations();closeAsync(server);super.dispose();}
     public static void main(String[] args)throws Exception{
         int port=5000,seconds=30,width=1320,height=880;boolean demo=false,dark=false,sizeSpecified=false;String screenshot=null;
         for(int i=0;i<args.length;i++)switch(args[i]){case "--port"->port=Integer.parseInt(args[++i]);case "--seconds"->seconds=Integer.parseInt(args[++i]);case "--demo"->demo=true;case "--dark"->dark=true;case "--screenshot"->screenshot=args[++i];case "--size"->{String[] size=args[++i].split("x");width=Integer.parseInt(size[0]);height=Integer.parseInt(size[1]);sizeSpecified=true;}default->throw new IllegalArgumentException("Tham số không hợp lệ: "+args[i]);}

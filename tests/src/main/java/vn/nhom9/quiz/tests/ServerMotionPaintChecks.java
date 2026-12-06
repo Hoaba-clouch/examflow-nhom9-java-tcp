@@ -9,6 +9,8 @@ import java.awt.image.BufferedImage;
 import java.awt.image.MultiResolutionImage;
 import java.lang.reflect.Field;
 import java.nio.file.*;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -17,11 +19,10 @@ public final class ServerMotionPaintChecks {
     private static final Path EVIDENCE=Path.of(".build","server-motion-paint");
     // Native-DPI surface phase and glyph AA differ from a direct BufferedImage
     // even at rest. Retain the original 5.5% motion budget; only when the measured
-    // same-size/theme floor requires it, use that floor + 0.2pp, capped at 6.5%.
+    // same-region-geometry/theme floor requires it, use that floor + 0.2pp, capped at 6.5%.
     private static final double ORIGINAL_MOTION_BUDGET=.055,RASTER_CEILING=.065,ANIMATION_ALLOWANCE=.002;
-    private static double[] stationaryBaseline;
-    private static String baselineGeometry;
-    private static boolean recordOnly;
+    private static final Map<String,double[]> stationaryBaselines=new LinkedHashMap<>();
+    private static boolean recordOnly,replayOnly;
     private static int passed,failed;
     private static final class BufferedPaintManager extends RepaintManager {
         private boolean recording;
@@ -38,6 +39,7 @@ public final class ServerMotionPaintChecks {
 
     public static void main(String[] args)throws Exception {
         recordOnly=java.util.Arrays.asList(args).contains("--record-only");
+        replayOnly=java.util.Arrays.asList(args).contains("--replay-only");
         Files.createDirectories(EVIDENCE);
         Robot robot=new Robot();
         RepaintManager previousManager=edt(()->RepaintManager.currentManager((Component)null));
@@ -55,7 +57,13 @@ public final class ServerMotionPaintChecks {
             // Stop application refresh/caret changes so reference and native frames differ only in rendering.
             Thread.sleep(120);
             edt(()->{window.finishAnimations();field(window,"refresher",Timer.class).stop();window.getRootPane().requestFocusInWindow();Theme.reducedMotion=false;return null;});
-            calibrate(window,robot,"stationary-small");
+            if(replayOnly){
+                // Only the previously failing compact replay case and its own new calibration.
+                selectSettledPage(window,1);
+                calibrate(window,robot,"stationary-small-compact");
+                exerciseReplay(window,robot);
+            }else{
+            calibrateLayouts(window,robot,"stationary-small");
             for(int page:new int[]{1,2,0})naturalPaint(window,robot,page);
             int sequence=0;
             for(int page:new int[]{1,2,0,1}) {
@@ -65,19 +73,13 @@ public final class ServerMotionPaintChecks {
                 compare(window,robot,"page-"+page+"-"+sequence++,false);
                 edt(()->{window.finishAnimations();return null;});
             }
-            edt(()->{window.replayAnimations();return null;});awaitAnimation(window);
-            freeze(window,560);
-            compare(window,robot,"replay",false);
-            BufferedImage moving=reference(window);
-            edt(()->{window.finishAnimations();return null;});
-            check(mismatch(moving,reference(window),new Rectangle(300,80,moving.getWidth()-300,moving.getHeight()-80))>.008,
-                    "Replay retains visible card movement at a frozen intermediate time");
+            exerciseReplay(window,robot);
             edt(()->{window.finishAnimations();window.setSize(1180,780);return null;});Thread.sleep(100);
-            calibrate(window,robot,"stationary-large-light");
+            calibrateLayouts(window,robot,"stationary-large-light");
             edt(()->{field(window,"nav",JButton[].class)[0].doClick(0);return null;});awaitAnimation(window);
             freeze(window,460);compare(window,robot,"resize",false);
             edt(()->{window.finishAnimations();Theme.setDark(true);Theme.applyTo(window.getContentPane());return null;});
-            calibrate(window,robot,"stationary-large-dark");
+            calibrateLayouts(window,robot,"stationary-large-dark");
             edt(()->{field(window,"nav",JButton[].class)[1].doClick(0);return null;});awaitAnimation(window);
             freeze(window,500);compare(window,robot,"dark",false);
             edt(()->{
@@ -88,11 +90,21 @@ public final class ServerMotionPaintChecks {
             });awaitAnimation(window);
             freeze(window,600);compare(window,robot,"rapid",false);
             edt(()->{window.finishAnimations();return null;});compare(window,robot,"settled",true);
+            }
         }finally {
             edt(()->{window.setAlwaysOnTop(false);window.dispose();Theme.setDark(false);Theme.reducedMotion=false;RepaintManager.setCurrentManager(previousManager);return null;});
         }
         System.out.println("SERVER BUFFERED PAINT: "+passed+" passed, "+failed+" failed; evidence="+EVIDENCE.toAbsolutePath());
         if(failed>0&&!recordOnly)throw new AssertionError("Server native buffered painting corrupted "+failed+" regions");
+    }
+
+    private static void exerciseReplay(ServerWindow window,Robot robot)throws Exception {
+        edt(()->{window.replayAnimations();return null;});awaitAnimation(window);
+        freeze(window,560);compare(window,robot,"replay",false);
+        BufferedImage moving=reference(window);
+        edt(()->{window.finishAnimations();return null;});
+        check(mismatch(moving,reference(window),new Rectangle(300,80,moving.getWidth()-300,moving.getHeight()-80))>.008,
+                "Replay retains visible card movement at a frozen intermediate time");
     }
 
     private static void freeze(ServerWindow window,long millis)throws Exception {
@@ -104,6 +116,10 @@ public final class ServerMotionPaintChecks {
             // The regression concerns cards. Settle unrelated title/nav clocks and
             // entrance wrappers so they cannot cause screenshot timing noise.
             settleOtherTimelines(window.getContentPane());
+            // Reflection settles wrapper flags without their public finish/repaint path.
+            // Flush ONLY the now-dirty unrelated wrapper/title/nav surfaces here. The
+            // subsequent comparison still records a fresh buffered motion + dirty-child repaint.
+            manager.paintDirtyRegions();
             return null;
         });
     }
@@ -114,6 +130,7 @@ public final class ServerMotionPaintChecks {
             if(child instanceof NavRail rail)rail.finish();
             if(child instanceof JComponent component&&component.getClientProperty("motion.wrapper")!=null){
                 field(child,"timer",Timer.class).stop();set(child,"active",false);set(child,"armed",false);
+                component.repaint();
             }
             if(child instanceof Container container)settleOtherTimelines(container);
         }
@@ -150,7 +167,21 @@ public final class ServerMotionPaintChecks {
 
     private static void calibrate(ServerWindow window,Robot robot,String label)throws Exception {
         edt(()->{window.finishAnimations();((BufferedPaintManager)RepaintManager.currentManager(window)).fixedMillis=-1;return null;});
-        stationaryBaseline=compare(window,robot,label,true,true);
+        compare(window,robot,label,true,true);
+    }
+    private static void calibrateLayouts(ServerWindow window,Robot robot,String label)throws Exception {
+        int original=edt(()->field(window,"currentPage",Integer.class));
+        selectSettledPage(window,0);calibrate(window,robot,label+"-normal");
+        selectSettledPage(window,1);calibrate(window,robot,label+"-compact");
+        selectSettledPage(window,original);
+    }
+    private static void selectSettledPage(ServerWindow window,int page)throws Exception {
+        edt(()->{
+            boolean reduced=Theme.reducedMotion;Theme.reducedMotion=true;
+            try{field(window,"nav",JButton[].class)[page].doClick(0);window.finishAnimations();window.validate();}
+            finally{Theme.reducedMotion=reduced;}
+            return null;
+        });
     }
     private static void compare(ServerWindow window,Robot robot,String label,boolean settled)throws Exception {
         compare(window,robot,label,settled,false);
@@ -179,15 +210,19 @@ public final class ServerMotionPaintChecks {
         check(manager.normalRequests>0,label+" exercises native Swing double buffering");
         check(manager.nestedRequests==0,label+" prevents recursive card buffers (requests="+manager.nestedRequests+")");
         if(!settled)check(edt(()->field(window,"motion",MotionPanel.class).isAnimating()),label+" retains its running motion timeline");
-        String prefix=recordOnly?"before-":"after-";
+        String prefix=recordOnly?"before-":replayOnly?"replay-check-":"after-";
         ImageIO.write(nativeImage,"png",EVIDENCE.resolve(prefix+label+"-screen.png").toFile());
         ImageIO.write(reference,"png",EVIDENCE.resolve(prefix+label+"-reference.png").toFile());
         double sx=nativeImage.getWidth()/(double)screen.width,sy=nativeImage.getHeight()/(double)screen.height;
-        String geometry=screen.width+"x"+screen.height+"@"+sx+","+sy+":"+Theme.isDark();
-        if(calibration)baselineGeometry=geometry;
-        else if(stationaryBaseline==null||!geometry.equals(baselineGeometry))throw new AssertionError("Missing stationary baseline for "+geometry);
         Rectangle controls=edt(()->bounds(window,ancestor(field(window,"start",JButton.class),RoundedPanel.class)));
         Rectangle stats=edt(()->bounds(window,ancestor(field(window,"countCompleted",JLabel.class),RoundedPanel.class)));
+        // Compact results changes both crop height/glyph density and native pixel origin.
+        // A window-size-only calibration would incorrectly compare 110px cards with 122px ones.
+        String geometry=screen.width+"x"+screen.height+"@"+sx+","+sy+":"+Theme.isDark()
+                +":controls="+regionKey(controls)+":stat="+regionKey(stats);
+        double[] stationaryBaseline=stationaryBaselines.get(geometry);
+        if(calibration)System.out.println("CALIBRATION SERVER PAINT: "+label+" "+geometry);
+        else if(stationaryBaseline==null)throw new AssertionError("Missing stationary baseline for actual control/stat regions "+geometry);
         double[] differences=new double[2];int region=0;
         for(Rectangle area:new Rectangle[]{controls,stats}) {
             // Leave motion's few-pixel displacement and rounded outlines out of the metric.
@@ -202,9 +237,11 @@ public final class ServerMotionPaintChecks {
                     +", limit="+String.format(java.util.Locale.ROOT,"%.4f",limit)+")");
             region++;
         }
+        if(calibration)stationaryBaselines.put(geometry,differences.clone());
         if(settled)check(edt(()->!field(window,"motion",MotionPanel.class).isAnimating()),"All server menu transitions settle and release their timeline");
         return differences;
     }
+    private static String regionKey(Rectangle area){return area.x+","+area.y+","+area.width+","+area.height;}
     private static BufferedImage nativeCapture(Robot robot,Rectangle bounds) {
         MultiResolutionImage capture=robot.createMultiResolutionScreenCapture(bounds);
         Image largest=capture.getResolutionVariants().stream().max(java.util.Comparator.comparingInt(image->image.getWidth(null)*image.getHeight(null))).orElseThrow();

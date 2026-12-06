@@ -583,7 +583,7 @@ public final class MarloModal {
     }
 
     /** Rasterize only the two soft CSS shadows; card/text pixels use a separate native-DPI capture. */
-    private static BufferedImage createShadow(int cardWidth, int cardHeight, boolean dark) {
+    static BufferedImage createShadow(int cardWidth, int cardHeight, boolean dark) {
         int width = cardWidth + SHADOW_PADDING * 2, height = cardHeight + SHADOW_PADDING * 2;
         int[] far = shadowMask(width, height, cardWidth, cardHeight, 30, -24, dark ? 217 : 97);
         int[] near = shadowMask(width, height, cardWidth, cardHeight, 2, 0, dark ? 102 : 20);
