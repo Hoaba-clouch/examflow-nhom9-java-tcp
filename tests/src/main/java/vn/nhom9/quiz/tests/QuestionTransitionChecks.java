@@ -5,6 +5,7 @@ import vn.nhom9.quiz.common.Models.ExamResult;
 import vn.nhom9.quiz.common.Models.Question;
 import vn.nhom9.quiz.common.Models.QuestionEvent;
 import vn.nhom9.quiz.server.ExamServer;
+import vn.nhom9.quiz.server.QuestionBankStore;
 import vn.nhom9.quiz.ui.MotionPanel;
 import vn.nhom9.quiz.ui.MotionTitle;
 import vn.nhom9.quiz.ui.NavRail;
@@ -44,23 +45,129 @@ public final class QuestionTransitionChecks {
         boolean engine = args.length == 0 || List.of(args).contains("--engine");
         boolean tcp = args.length == 0 || List.of(args).contains("--tcp");
         boolean stale = args.length == 0 || List.of(args).contains("--stale");
-        if (!engine && !tcp && !stale) throw new IllegalArgumentException("Use --engine, --tcp, --stale or no flags for all");
+        boolean layout = args.length == 0 || List.of(args).contains("--layout");
+        if (!engine && !tcp && !stale && !layout) throw new IllegalArgumentException("Use --engine, --tcp, --stale, --layout or no flags for all");
         if (GraphicsEnvironment.isHeadless()) throw new IllegalStateException("QuestionTransitionChecks requires a native desktop");
-        if (engine || tcp) { Files.createDirectories(EVIDENCE); robot = new Robot(); robot.setAutoDelay(10); }
+        if (engine || tcp || layout) { Files.createDirectories(EVIDENCE); robot = new Robot(); robot.setAutoDelay(10); }
         edt(() -> { Theme.install(); Theme.setDark(false); Theme.reducedMotion = true; return null; });
         try {
             if (engine) engineLifecycle();
+            if (layout) layoutStress();
             if (tcp) actualTcpExam();
             if (stale) staleActions();
             check(edt(() -> OWNERS.stream().noneMatch(Window::isDisplayable)), "Every test-owned native window is disposed");
             String scope = tcp ? "native Swing + real TCP DEMO, 10 questions/30 seconds; SQL persistence not covered"
-                    : engine ? "native animation fixture; no TCP or SQL persistence"
+                    : engine || layout ? "native animation/layout fixture; no TCP or SQL persistence"
                     : "unshown Swing stale-action simulation; no native window, TCP or SQL persistence";
             System.out.println("QUESTION TRANSITION CHECKS PASSED: " + passed
-                    + " (" + scope + ")" + (engine || tcp ? "; evidence=" + EVIDENCE.toAbsolutePath() : ""));
+                    + " (" + scope + ")" + (engine || tcp || layout ? "; evidence=" + EVIDENCE.toAbsolutePath() : ""));
         } finally {
             edt(() -> { for (JFrame owner : OWNERS) owner.dispose(); Theme.reducedMotion = false; Theme.setDark(false); return null; });
         }
+    }
+
+    /** Deterministic content changes expose geometry drift without waiting for a server deadline. */
+    private static void layoutStress() throws Exception {
+        ClientWindow window = edt(() -> {
+            ClientWindow frame = new ClientWindow();
+            frame.setTitle("QuestionTransitionChecks — test-owned layout fixture");
+            frame.setSize(1240, 850); frame.setLocation(28, 28); frame.setAlwaysOnTop(true);
+            frame.preview("exam"); OWNERS.add(frame); frame.setVisible(true); return frame;
+        });
+        try {
+            Thread.sleep(180);
+            edt(() -> { window.finishAnimations(); return null; });
+            Thread.sleep(120);
+            Shell shell = edt(() -> shell(window));
+            ImageIO.write(captureNative(window), "png", EVIDENCE.resolve("layout-before-native.png").toFile());
+            int number = 0;
+            for (QuestionBankStore.Entry entry : new QuestionBankStore().list()) {
+                QuestionEvent question = new QuestionEvent("PREVIEW", ++number % 10 + 1, 10,
+                        new Question(entry.id(), entry.text(), entry.options()), System.currentTimeMillis() + 30_000, 30);
+                edt(() -> {
+                    var show = ClientWindow.class.getDeclaredMethod("showQuestion", QuestionEvent.class);
+                    show.setAccessible(true); show.invoke(window, question); return null;
+                });
+                Thread.sleep(90);
+                try { assertStableShell(window, shell, "Seed question " + entry.id()); }
+                catch (AssertionError error) {
+                    ImageIO.write(captureNative(window), "png", EVIDENCE.resolve("layout-failure-native.png").toFile());
+                    throw error;
+                }
+            }
+            for (Dimension size : List.of(new Dimension(1240,850),new Dimension(1040,720)))
+                longQuestionLayout(window,size);
+        } finally { edt(() -> { window.setAlwaysOnTop(false); window.dispose(); return null; }); }
+    }
+
+    private static void longQuestionLayout(ClientWindow window, Dimension size) throws Exception {
+        String longText = "Câu hỏi dài cần đọc đầy đủ với chữ tiếng Việt. ".repeat(50).substring(0,2000);
+        String longOption = "Phương án dài phải hiển thị đủ nội dung tiếng Việt. ".repeat(12).substring(0,500);
+        QuestionBankStore.Entry accepted = new QuestionBankStore.Entry(6001,"Kiểm tra",longText,
+                List.of(longOption,longOption,longOption,longOption),"A",true);
+        QuestionEvent shortQuestion = new QuestionEvent("PREVIEW",1,10,
+                new Question(6000,"Câu hỏi ngắn.",List.of("Một","Hai","Ba","Bốn")),System.currentTimeMillis()+30_000,30);
+        QuestionEvent longQuestion = new QuestionEvent("PREVIEW",2,10,
+                new Question(accepted.id(),accepted.text(),accepted.options()),System.currentTimeMillis()+30_000,30);
+        edt(() -> { Theme.reducedMotion=true;window.setSize(size);showQuestion(window,shortQuestion);return null; });
+        Thread.sleep(180);
+        Shell shell = edt(() -> shell(window));
+        assertExamActionsVisible(window,"Short question at "+size.width+"x"+size.height);
+        edt(() -> { showQuestion(window,longQuestion);return null; });
+        Thread.sleep(180);
+        assertStableShell(window,shell,"Maximum-length question at "+size.width+"x"+size.height);
+        JScrollPane scroll = edt(() -> field(window,"examQuestionScroll",JScrollPane.class));
+        check(edt(() -> scroll.getVerticalScrollBar().isVisible()
+                        && scroll.getViewport().getViewSize().height>scroll.getViewport().getExtentSize().height),
+                "Maximum-length wording and answers scroll inside the question column at "+size.width+"x"+size.height);
+        check(edt(() -> {
+            JLabel wording = findLabel(scroll,"<html>"+Theme.html(longText)+"</html>");
+            if(wording==null||wording.getHeight()<wording.getPreferredSize().height)return false;
+            for(JButton option:field(window,"options",JButton[].class)) {
+                javax.swing.text.View view=(javax.swing.text.View)option.getClientProperty(javax.swing.plaf.basic.BasicHTML.propertyKey);
+                Insets insets=option.getInsets();view.setSize(option.getWidth()-insets.left-insets.right,0);
+                if(option.getHeight()<Math.ceil(view.getPreferredSpan(javax.swing.text.View.Y_AXIS))+insets.top+insets.bottom)return false;
+            }
+            return true;
+        }),"Accepted 2000-character wording and four 500-character answers have their complete wrapped height");
+        edt(() -> { scroll.getViewport().setViewPosition(new Point(0,Integer.MAX_VALUE));return null; });
+        Thread.sleep(80);
+        assertExamActionsVisible(window,"Long question scrolled to the bottom");
+        assertStableShell(window,shell,"Scrolling only the long question");
+        if(size.width==1040) {
+            JScrollPane outer=edt(() -> ancestor(field(window,"content",MotionPanel.class),JScrollPane.class));
+            edt(() -> {outer.getVerticalScrollBar().setValue(outer.getVerticalScrollBar().getMaximum());return null;});
+            Thread.sleep(80);
+            ImageIO.write(captureNative(window),"png",EVIDENCE.resolve("layout-long-bottom-native.png").toFile());
+            edt(() -> {outer.getViewport().setViewPosition(new Point());return null;});Thread.sleep(80);
+        }
+        edt(() -> {showQuestion(window,shortQuestion);return null;});Thread.sleep(180);
+        assertStableShell(window,shell,"Long-to-short question");
+        check(edt(() -> field(window,"examQuestionScroll",JScrollPane.class).getViewport().getViewPosition().equals(new Point())),
+                "A replacement starts its own wording/options scroll at the top");
+        assertExamActionsVisible(window,"Short replacement after scrolling a long card");
+        if(size.width==1040)ImageIO.write(captureNative(window),"png",EVIDENCE.resolve("layout-short-native.png").toFile());
+        edt(() -> {Theme.reducedMotion=false;showQuestion(window,longQuestion);return null;});
+        assertStableShell(window,shell,"Animated maximum-length replacement at start");
+        Thread.sleep(90);assertStableShell(window,shell,"Animated maximum-length replacement during layout");
+        Thread.sleep(140);assertStableShell(window,shell,"Animated maximum-length replacement at rest");
+        edt(() -> {Theme.reducedMotion=true;return null;});
+    }
+
+    private static void showQuestion(ClientWindow window, QuestionEvent question) throws Exception {
+        var show=ClientWindow.class.getDeclaredMethod("showQuestion",QuestionEvent.class);show.setAccessible(true);show.invoke(window,question);
+    }
+
+    private static void assertExamActionsVisible(ClientWindow window,String label) throws Exception {
+        check(edt(() -> {
+            Rectangle root=new Rectangle(window.getContentPane().getSize());
+            for(String name:List.of("primary","skip","status")) {
+                JComponent component=field(window,name,JComponent.class);
+                if(!component.isShowing()||!root.contains(bounds(window,component))
+                        ||!component.getVisibleRect().equals(new Rectangle(component.getSize())))return false;
+            }
+            return true;
+        }),label+" keeps confirmation, skip and status fully visible outside the scrolling content");
     }
 
     /** Dispatch saved listeners directly, as an ActionEvent already queued before replacement would do. */
@@ -425,17 +532,35 @@ public final class QuestionTransitionChecks {
     }
 
     private static void assertStableShell(ClientWindow window, Shell shell, String label) throws Exception {
-        check(edt(() -> field(window, "content", MotionPanel.class) == shell.pageMotion
-                        && shell.pageMotion.getComponent(0) == shell.page && findType(shell.pageMotion, MotionTitle.class) == shell.title
-                        && !shell.title.isAnimating() && !shell.pageMotion.isAnimating() && !shell.navigation.isAnimating()
-                        && field(window, "clock", JComponent.class) == shell.clock
-                        && ancestor(shell.clock, RoundedPanel.class) == shell.progress
-                        && bounds(window, shell.title).equals(shell.titleBounds)
-                        && bounds(window, shell.sidebar).equals(shell.sidebarBounds)
-                        && bounds(window, shell.timeTitle).equals(shell.timeTitleBounds)
-                        && bounds(window, shell.clock).equals(shell.clockBounds)
-                        && bounds(window, shell.progress).equals(shell.progressBounds)),
-                label + " preserves the existing heading, exam page, sidebar, clock and progress bounds without entrance timelines");
+        List<String> drift = edt(() -> {
+            List<String> failures = new ArrayList<>();
+            if (field(window, "content", MotionPanel.class) != shell.pageMotion) failures.add("page motion replaced");
+            if (shell.pageMotion.getComponent(0) != shell.page) failures.add("exam page replaced");
+            if (findType(shell.pageMotion, MotionTitle.class) != shell.title) failures.add("title replaced");
+            if (shell.title.isAnimating()) failures.add("title animating");
+            if (shell.pageMotion.isAnimating()) failures.add("page animating");
+            if (shell.navigation.isAnimating()) failures.add("navigation animating");
+            if (field(window, "clock", JComponent.class) != shell.clock) failures.add("clock replaced");
+            if (ancestor(shell.clock, RoundedPanel.class) != shell.progress) failures.add("progress replaced");
+            geometryDrift(failures, window, "title", shell.title, shell.titleBounds);
+            geometryDrift(failures, window, "sidebar", shell.sidebar, shell.sidebarBounds);
+            geometryDrift(failures, window, "time title", shell.timeTitle, shell.timeTitleBounds);
+            geometryDrift(failures, window, "clock", shell.clock, shell.clockBounds);
+            geometryDrift(failures, window, "progress", shell.progress, shell.progressBounds);
+            if (!failures.isEmpty()) failures.add("content=" + shell.pageMotion.getBounds() + "/preferred="
+                    + shell.pageMotion.getPreferredSize() + ", question=" + shell.transition.getBounds()
+                    + "/preferred=" + shell.transition.getPreferredSize());
+            return failures;
+        });
+        check(drift.isEmpty(),
+                label + " preserves the existing heading, exam page, sidebar, clock and progress bounds without entrance timelines"
+                        + (drift.isEmpty() ? "" : ": " + String.join("; ", drift)));
+    }
+
+    private static void geometryDrift(List<String> failures, ClientWindow window, String name,
+                                      Component component, Rectangle expected) {
+        Rectangle actual = bounds(window, component);
+        if (!actual.equals(expected)) failures.add(name + " expected=" + expected + " actual=" + actual);
     }
 
     private static boolean hasAnimatingQuestionTransition(Container parent) throws Exception {

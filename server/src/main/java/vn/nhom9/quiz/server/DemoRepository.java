@@ -8,8 +8,11 @@ import vn.nhom9.quiz.common.Models.*;
 
 /** Explicit memory-only training repository. Never used as an SQL error fallback. */
 final class DemoRepository implements ExamRepository {
+    private final QuestionBankStore bank;
     private final Map<String, Map<Integer, String>> answers = new HashMap<>();
-    public List<QuestionBank.Item> questions() { return QuestionBank.seed(); }
+    DemoRepository() { this(new QuestionBankStore()); }
+    DemoRepository(QuestionBankStore bank) { this.bank = java.util.Objects.requireNonNull(bank); }
+    public List<QuestionBank.Item> questions() { return bank.activeItems(); }
     public void begin(String id, Student student, List<QuestionBank.Item> questions, long started) throws SQLException {
         if (answers.putIfAbsent(id, new HashMap<>()) != null) throw new SQLException("Duplicate attempt");
     }

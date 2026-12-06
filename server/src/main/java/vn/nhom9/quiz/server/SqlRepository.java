@@ -13,6 +13,22 @@ final class SqlRepository implements ExamRepository {
     SqlRepository(Connection connection) { this.connection = connection; }
     SqlRepository(String host, int port, String database, String user, String password,
                   boolean trustCertificate, boolean windowsAuthentication) throws SQLException {
+        connection = openConnection(host, port, database, user, password, trustCertificate, windowsAuthentication);
+        try (PreparedStatement statement = prepare("SELECT TOP (0) MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung, ChuDe FROM dbo.CauHoi WHERE HoatDong=1")) {
+            statement.executeQuery().close();
+        } catch (SQLException error) {
+            try { connection.close(); } catch (SQLException closeError) { error.addSuppressed(closeError); }
+            throw error;
+        }
+    }
+    /** Each call opens a new connection; administration never borrows a candidate's connection. */
+    static Connection openConnection(String host, int port, String database, String user, String password,
+                                     boolean trustCertificate, boolean windowsAuthentication) throws SQLException {
+        if (host == null || host.isBlank() || host.length() > 255 || database == null || database.isBlank()
+                || database.length() > 128 || port < 1 || port > 65535)
+            throw new IllegalArgumentException("Địa chỉ, cổng hoặc tên database SQL không hợp lệ.");
+        if (!windowsAuthentication && (user == null || user.isBlank() || password == null))
+            throw new IllegalArgumentException("Vui lòng nhập tài khoản SQL.");
         try { Class.forName("com.microsoft.sqlserver.jdbc.SQLServerDriver"); }
         catch (ClassNotFoundException error) { throw new SQLException("Missing SQL Server JDBC driver", "JDBC_DRIVER", error); }
         Properties properties = new Properties();
@@ -31,13 +47,7 @@ final class SqlRepository implements ExamRepository {
             properties.setProperty("user", user);
             properties.setProperty("password", password);
         }
-        connection = DriverManager.getConnection("jdbc:sqlserver://", properties);
-        try (PreparedStatement statement = prepare("SELECT TOP (0) MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung FROM dbo.CauHoi WHERE HoatDong=1")) {
-            statement.executeQuery().close();
-        } catch (SQLException error) {
-            try { connection.close(); } catch (SQLException ignored) {}
-            throw error;
-        }
+        return DriverManager.getConnection("jdbc:sqlserver://", properties);
     }
     private PreparedStatement prepare(String sql) throws SQLException {
         PreparedStatement statement = connection.prepareStatement(sql);
@@ -50,12 +60,18 @@ final class SqlRepository implements ExamRepository {
     }
     public List<QuestionBank.Item> questions() throws SQLException {
         List<QuestionBank.Item> questions = new ArrayList<>();
-        try (PreparedStatement statement = prepare("SELECT MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung FROM dbo.CauHoi WHERE HoatDong=1 ORDER BY MaCau");
+        try (PreparedStatement statement = prepare("SELECT MaCau, NoiDung, PhuongAnA, PhuongAnB, PhuongAnC, PhuongAnD, DapAnDung, ChuDe FROM dbo.CauHoi WHERE HoatDong=1 ORDER BY MaCau");
              ResultSet rows = statement.executeQuery()) {
-            while (rows.next()) questions.add(new QuestionBank.Item(new Question(rows.getInt(1), rows.getString(2),
-                    List.of(rows.getString(3), rows.getString(4), rows.getString(5), rows.getString(6))), rows.getString(7)));
+            while (rows.next()) {
+                try {
+                    questions.add(new QuestionBankStore.Entry(rows.getInt(1), rows.getString(8), rows.getString(2),
+                            List.of(rows.getString(3), rows.getString(4), rows.getString(5), rows.getString(6)), rows.getString(7), true).item());
+                } catch (IllegalArgumentException error) {
+                    throw new SQLException("Ngân hàng câu hỏi có dữ liệu không hợp lệ. Vui lòng kiểm tra nội dung và chủ đề.", "BANK_INVALID", error);
+                }
+            }
         }
-        return questions;
+        return List.copyOf(questions);
     }
     public void begin(String id, Student student, List<QuestionBank.Item> questions, long started) throws SQLException {
         transaction(() -> {

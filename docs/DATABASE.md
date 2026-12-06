@@ -1,5 +1,13 @@
 # SQL Server cho ExamFlow
 
+## Nâng cấp1.4
+
+CSDL đã có từ phiên bản cũ: chạy `database/04_upgrade.sql` bằng tài khoản có quyền ALTER/UPDATE. Script thêm `CauHoi.ChuDe` (NVARCHAR80), phân loại hai nhóm câu mẫu nhận diện được và không thay nội dung/đáp án hoặc snapshot bài cũ. Chạy lại không tạo trùng cột/ràng buộc. CSDL mới vẫn chạy `01_schema.sql` rồi `02_seed.sql`; seed có hai chủ đề15câu.
+
+Ngân hàng câu hỏi trên dashboard dùng kết nối quản trị SQL độc lập. Thêm/sửa/ngừng/kích hoạt áp dụng cho lượt bắt đầu sau đó; các lượt đã bắt đầu dùng snapshot trong `ChiTietLuotThi`. Không xóa cứng câu đã có lịch sử. DEMO dùng RAM, không phải kết nối SQL dự phòng.
+
+Nối lại1.4 giữ Attempt và Connection ở bộ nhớ Java Server khi rớt Socket. Nó không đọc lại token/deadline từ SQL sau khi Server khởi động lại. Lượt hoàn tất offline vẫn được lưu bằng cùng transaction như lượt đang kết nối; gửi lại kết quả không ghi thêm một lượt.
+
 ## Tạo CSDL
 
 Chạy lần lượt `database/01_schema.sql` và `database/02_seed.sql` bằng SSMS hoặc SQLCMD với tài khoản có quyền tạo CSDL. Database dành riêng cho đồ án là `QuizTcpNhom9`.

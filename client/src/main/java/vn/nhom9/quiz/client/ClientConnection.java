@@ -61,5 +61,12 @@ public final class ClientConnection implements AutoCloseable {
         closeResources();SwingUtilities.invokeLater(()->{if(!callbacksClosed)onFailure.accept(text);});
     }
     public void close(){callbacksClosed=true;closeResources();}
+    /** Best-effort explicit abandonment, bounded even if the transport is no longer writable. */
+    public void quit(){
+        callbacksClosed=true;
+        try{writer.execute(()->{try{if(!closed&&output!=null)Wire.write(output,Message.of("CMD_QUIT",sequence.incrementAndGet()));}catch(IOException ignored){}finally{closeResources();}});}
+        catch(RejectedExecutionException ignored){closeResources();}
+        CompletableFuture.delayedExecutor(500,TimeUnit.MILLISECONDS).execute(this::closeResources);
+    }
     private void closeResources(){closed=true;Socket connection=socket;if(connection!=null)try{connection.close();}catch(IOException ignored){}writer.shutdownNow();}
 }

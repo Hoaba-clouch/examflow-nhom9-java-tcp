@@ -6,7 +6,9 @@ import vn.nhom9.quiz.common.Models.Question;
 
 /** Server-only bank; the answer is deliberately not part of the wire Question. */
 final class QuestionBank {
-    record Item(Question question, String answer) {}
+    record Item(Question question, String answer, String topic) {
+        Item(Question question, String answer) { this(question, answer, QuestionBankStore.DEFAULT_TOPIC); }
+    }
     static List<Item> seed() {
         String[][] rows = {
             {"Lớp nào dùng để lắng nghe kết nối TCP trong Java?","ServerSocket","DatagramPacket","FileReader","JFrame","A"},
@@ -43,7 +45,11 @@ final class QuestionBank {
         List<Item> result = new ArrayList<>();
         for (int i = 0; i < rows.length; i++) {
             String[] r = rows[i];
-            result.add(new Item(new Question(i + 1, r[0], List.of(r[1], r[2], r[3], r[4])), r[5]));
+            String topic = switch (i + 1) {
+                case 1, 2, 4, 7, 8, 9, 13, 14, 15, 18, 19, 23, 25, 26, 27 -> "Mạng TCP";
+                default -> "Java và dữ liệu";
+            };
+            result.add(new Item(new Question(i + 1, r[0], List.of(r[1], r[2], r[3], r[4])), r[5], topic));
         }
         return List.copyOf(result);
     }
