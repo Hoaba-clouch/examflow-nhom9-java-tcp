@@ -97,6 +97,7 @@ public final class QuestionTransitionChecks {
             }
             for (Dimension size : List.of(new Dimension(1240,850),new Dimension(1040,720)))
                 longQuestionLayout(window,size);
+            narrowQuestionLayout(window);
         } finally { edt(() -> { window.setAlwaysOnTop(false); window.dispose(); return null; }); }
     }
 
@@ -113,6 +114,15 @@ public final class QuestionTransitionChecks {
         Thread.sleep(180);
         Shell shell = edt(() -> shell(window));
         assertExamActionsVisible(window,"Short question at "+size.width+"x"+size.height);
+        String chrome=edt(() -> {
+            JComponent dial=field(window,"clock",JComponent.class);
+            JComponent dots=field(window,"examDots",JComponent.class);
+            return dial.getVisibleRect().equals(new Rectangle(dial.getSize()))
+                    &&dots.getVisibleRect().equals(new Rectangle(dots.getSize()))?"":
+                    "clock="+dial.getBounds()+"/visible="+dial.getVisibleRect()+", dots="+dots.getBounds()+"/visible="+dots.getVisibleRect();
+        });
+        if(!chrome.isEmpty())ImageIO.write(captureNative(window),"png",EVIDENCE.resolve("layout-chrome-failure-native.png").toFile());
+        check(chrome.isEmpty(),"Clock and progress are fully visible beside the question at "+size.width+"x"+size.height+" "+chrome);
         edt(() -> { showQuestion(window,longQuestion);return null; });
         Thread.sleep(180);
         assertStableShell(window,shell,"Maximum-length question at "+size.width+"x"+size.height);
@@ -152,6 +162,39 @@ public final class QuestionTransitionChecks {
         Thread.sleep(90);assertStableShell(window,shell,"Animated maximum-length replacement during layout");
         Thread.sleep(140);assertStableShell(window,shell,"Animated maximum-length replacement at rest");
         edt(() -> {Theme.reducedMotion=true;return null;});
+    }
+
+    private static void narrowQuestionLayout(ClientWindow window) throws Exception {
+        edt(() -> {Theme.reducedMotion=true;window.setSize(760,500);return null;});
+        Thread.sleep(200);
+        JScrollPane outer=edt(() -> ancestor(field(window,"content",MotionPanel.class),JScrollPane.class));
+        check(edt(() -> outer.getVerticalScrollBar().isVisible()
+                        &&outer.getViewport().getViewSize().height>outer.getViewport().getExtentSize().height),
+                "A narrow stacked exam exposes vertical scrolling instead of clipping the progress card");
+        for(String name:List.of("primary","clock","examDots")) {
+            edt(() -> {
+                JComponent target=field(window,name,JComponent.class);
+                Rectangle area=SwingUtilities.convertRectangle(target.getParent(),target.getBounds(),outer.getViewport().getView());
+                ((JComponent)outer.getViewport().getView()).scrollRectToVisible(area);
+                return null;
+            });
+            Thread.sleep(80);
+            check(edt(() -> {
+                JComponent target=field(window,name,JComponent.class);
+                return target.getVisibleRect().equals(new Rectangle(target.getSize()));
+            }),"Narrow exam can bring "+name+" fully into view");
+        }
+        ImageIO.write(captureNative(window),"png",EVIDENCE.resolve("layout-narrow-progress-native.png").toFile());
+        Object page=edt(() -> field(window,"examPage",JPanel.class));
+        JComponent dial=edt(() -> field(window,"clock",JComponent.class));
+        Point position=edt(() -> outer.getViewport().getViewPosition());
+        QuestionEvent previous=current(window);
+        edt(() -> {showQuestion(window,new QuestionEvent(previous.attemptId(),previous.number()+1,10,
+                new Question(7001,"Câu tiếp theo.",List.of("Một","Hai","Ba","Bốn")),System.currentTimeMillis()+30_000,30));return null;});
+        Thread.sleep(180);
+        check(edt(() -> field(window,"examPage",JPanel.class)==page&&field(window,"clock",JComponent.class)==dial
+                        &&outer.getViewport().getViewPosition().equals(position)),
+                "Narrow question replacement retains the page, clock and chosen outer scroll position");
     }
 
     private static void showQuestion(ClientWindow window, QuestionEvent question) throws Exception {

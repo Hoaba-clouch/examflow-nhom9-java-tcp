@@ -18,7 +18,11 @@ public final class UpgradeNetworkChecks {
     private static int passed;
     private UpgradeNetworkChecks() {}
     public static void main(String[] args)throws Exception{
+        if(args.length==1&&args[0].equals("--duplicate-student-only")){
+            run("A detached active attempt blocks a second exam for the same student",UpgradeNetworkChecks::detachedStudentAdmission);return;
+        }
         run("Opt-in resume authenticates, excludes a second transport, and preserves deadlines",UpgradeNetworkChecks::resume);
+        run("A detached active attempt blocks a second exam for the same student",UpgradeNetworkChecks::detachedStudentAdmission);
         run("Detached attempts keep authoritative timers and recover a final result exactly once",UpgradeNetworkChecks::detachedCompletion);
         run("Topic counts, exact-topic selection and bank snapshots share one server store",UpgradeNetworkChecks::topics);
         run("Notices reach two clients with validated content and no exam-state change",UpgradeNetworkChecks::broadcast);
@@ -79,6 +83,26 @@ public final class UpgradeNetworkChecks {
                 recovered.hello(true);recovered.request("CMD_RESUME",started.id,started.token);QuestionEvent q=question(recovered.next());
                 check(q.number()>=3,"Disconnected timers paused");
                 check(q.deadlineEpochMillis()>System.currentTimeMillis()-200,"Replay sent a stale expired question");
+            }
+        }
+    }
+    private static void detachedStudentAdmission()throws Exception{
+        try(ExamServer server=server(30);Peer first=ready(server,"DETACHED_DUPLICATE01",true)){
+            Started original=first.start("");first.close();
+            await(()->server.connectedCount()==0,2000,"Original attempt did not detach");
+            check(server.activeCount()==1,"Detached resumable attempt stopped being active");
+            try(Peer second=ready(server,"DETACHED_DUPLICATE01",true)){
+                error(second.request("CMD_START_EXAM"),"INVALID_INPUT");
+                check(server.activeCount()==1,"Duplicate rejection changed the detached attempt count");
+                check(second.request("CMD_RESUME",original.id,original.token).type().equals("CMD_RESUMED"),"Duplicate rejection damaged the original recovery credential");
+                QuestionEvent recovered=question(second.next());
+                check(recovered.attemptId().equals(original.id)&&recovered.deadlineEpochMillis()==original.question.deadlineEpochMillis(),
+                        "Recovery after duplicate rejection changed the original question deadline");
+                check(second.request("CMD_ABANDON").field(0).equals("ABANDONED")&&server.activeCount()==0,
+                        "Abandoning the recovered attempt did not release student admission");
+                Started retry=second.start("");
+                check(!retry.id.equals(original.id)&&retry.question.number()==1&&server.activeCount()==1,
+                        "Student could not start a fresh exam after explicit abandonment");
             }
         }
     }

@@ -2,6 +2,7 @@ package vn.nhom9.quiz.client;
 
 import vn.nhom9.quiz.common.Message;
 import vn.nhom9.quiz.common.Wire;
+import vn.nhom9.quiz.server.ExamServer;
 import javax.swing.SwingUtilities;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -11,6 +12,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -19,9 +21,11 @@ public final class ClientConnectionChecks {
     private static int passed;
 
     public static void main(String[] args)throws Exception{
+        if(args.length==1&&args[0].equals("--pong-only")){heartbeatRepliesReachApplication();return;}
         queuedFramesBeforeEof(false);
         queuedFramesBeforeEof(true);
         silentServerExpiresClientConnection();
+        heartbeatRepliesReachApplication();
         List<String> callbacks=new ArrayList<>();
         ClientConnection closed=new ClientConnection(m->callbacks.add("message"),e->callbacks.add("failure"));
         closed.close();closed.connect("localhost",1,()->callbacks.add("connected"));closed.send("CMD_HELLO");
@@ -93,6 +97,27 @@ public final class ClientConnectionChecks {
                 check(callbacks.size()==1&&callbacks.get(0).startsWith("failure:"),"Silent peer surfaced an unexpected frame or missed its failure callback");
             }finally{server.join(2000);}
             if(serverError.get()!=null)throw new AssertionError("Silent-peer fixture failed",serverError.get());
+        }
+    }
+    private static void heartbeatRepliesReachApplication()throws Exception{
+        CountDownLatch connected=new CountDownLatch(1);LinkedBlockingQueue<Message> replies=new LinkedBlockingQueue<>();
+        AtomicReference<String> failure=new AtomicReference<>();
+        try(ExamServer server=new ExamServer(0,true,30,line->{})){
+            server.start();
+            try(ClientConnection connection=new ClientConnection(message->{
+                if(!SwingUtilities.isEventDispatchThread())throw new AssertionError("Reply did not reach the EDT");
+                replies.add(message);
+            },failure::set)){
+                connection.connect("localhost",server.port(),connected::countDown);await(connected,"heartbeat test connection");
+                long helloId=connection.send("CMD_HELLO");Message hello=replies.poll(5,TimeUnit.SECONDS);
+                check(hello!=null&&hello.requestId()==helloId&&hello.type().equals("OK"),"HELLO reaches the application before heartbeat probes");
+                for(int i=0;i<2;i++){
+                    long pingId=connection.send("CMD_PING");Message pong=replies.poll(5,TimeUnit.SECONDS);
+                    check(pong!=null&&pong.requestId()==pingId&&pong.type().equals("OK")&&pong.fields().equals(List.of("PONG")),
+                            "Requested PONG reaches application liveness and pending-request handling on the EDT");
+                }
+                check(failure.get()==null,"Healthy PONG replies do not fail the transport");
+            }
         }
     }
     private static void await(CountDownLatch latch,String label)throws Exception{if(!latch.await(5,TimeUnit.SECONDS))throw new AssertionError("Timed out waiting for "+label);}

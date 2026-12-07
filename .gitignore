@@ -8,7 +8,10 @@ lib/
 .env
 .env.*
 /build/
+/output/
 /release/
+__pycache__/
+*.pyc
 /images/
 /Chi_Tiet_5_Buoi_Hoc/
 /Cam_Nang_Lap_Trinh_Mang_Va_Do_An_Nhom9_DeTai2.docx

@@ -1,5 +1,11 @@
 # TCP integration tests
 
+## Incoming merge regressions — 6 December 2026
+
+The default build test run now includes `ServerResponsiveChecks`: actual test-owned Server windows at 760×500, 1040×720 and 1320×880 in light/dark themes, integrated control/statistic bounds, scroll reachability and navigation entrances. Captures explicitly report when a window extends beyond the physical desktop. `QuestionTransitionChecks --layout` also checks the clock/progress beside the question at 1040×720 and reachable stacked content at 760×500, while retaining the exam page and scroll position on question replacement.
+
+Focused TCP regressions can be run with `vn.nhom9.quiz.client.ClientConnectionChecks --pong-only`, `vn.nhom9.quiz.client.ClientUpgradeChecks --heartbeat-only` and `vn.nhom9.quiz.tests.UpgradeNetworkChecks --duplicate-student-only`. They check delivered PONG frames, the actual hidden Client window's liveness/pending-request state, and duplicate-student admission while an authoritative resumable attempt is detached. These use ephemeral TCP DEMO peers, not real SQL persistence. Run native Robot suites sequentially.
+
 ## Upgrade1.4
 
 `scripts/build.ps1 -Test` also runs `vn.nhom9.quiz.server.BankCatalogChecks` (shared DEMO catalog + JDBC doubles), `UpgradeNetworkChecks` (real TCP DEMO: push notices, topics, retained attempts, writer backpressure, expiry/capacity and simulated repository cleanup failures), `UpgradeUiChecks` (headless filtering/CSV) and `vn.nhom9.quiz.client.ClientUpgradeChecks` (Swing over a test-owned TCP relay with dropped connections). Normal application launch stays at10questions/30seconds; some focused deadline tests override duration to finish deterministically.

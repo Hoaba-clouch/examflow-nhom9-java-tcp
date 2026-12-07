@@ -4,7 +4,7 @@ Kiến trúc giữ nguyên Java 17 Swing → TCP Java Server → SQL Server. M�
 
 ## Mở đúng bản mới
 
-Sau khi hoàn tất bài thi đang làm, đóng các cửa sổ bản cũ rồi chạy `CHAY_DEMO.cmd` để thử bằng bộ nhớ, hoặc `CHAY_SERVER.cmd` và `CHAY_CLIENT.cmd` để dùng SQL. Kiểm tra tiêu đề cả hai cửa sổ có **1.4.2**. Bộ JAR mới nằm trong `dist`; cửa sổ 1.4.0/1.4.1 đang mở không tự nhận mã mới.
+Sau khi hoàn tất bài thi đang làm, đóng các cửa sổ bản cũ rồi chạy `RUN_DEMO.cmd` để thử bằng bộ nhớ, hoặc `RUN_SERVER.cmd` và `RUN_CLIENT.cmd` để dùng SQL. Kiểm tra tiêu đề cả hai cửa sổ có **1.4.2**. Bộ JAR mới nằm trong `dist`; cửa sổ 1.4.0/1.4.1 đang mở không tự nhận mã mới.
 
 ## 1. Giảng viên gửi thông báo
 

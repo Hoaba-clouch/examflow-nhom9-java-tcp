@@ -279,9 +279,15 @@ public final class ExamServer implements AutoCloseable {
             Collections.shuffle(available);
             Attempt a=new Attempt(this,List.copyOf(available.subList(0,10)),resumeEnabled);
             synchronized(retentionLock){
+                // A resumable attempt stays active after its transport detaches.
+                // Admission and attachment happen under this same lock for every start.
+                for(Attempt existing:retained.values()){
+                    if(existing.state.equals("IN_PROGRESS")&&existing.student.id().equals(student.id()))
+                        throw new IllegalArgumentException("Mã sinh viên "+student.id()+" đang thi ở một phiên khác.");
+                }
                 for(ClientHandler other:clients.values()){
                     Attempt existing=other.attempt;
-                    if(other!=this&&existing!=null&&existing.transport==other&&existing.state.equals("IN_PROGRESS")&&existing.student.id().equals(student.id()))
+                    if(other!=this&&existing!=null&&!existing.resumable&&existing.state.equals("IN_PROGRESS")&&existing.student.id().equals(student.id()))
                         throw new IllegalArgumentException("Mã sinh viên "+student.id()+" đang thi ở một phiên khác.");
                 }
                 if(a.resumable&&!retain(a)){error(m,"SERVER_BUSY","Server đã đạt giới hạn lượt thi lưu tạm. Vui lòng thử lại sau.");return;}

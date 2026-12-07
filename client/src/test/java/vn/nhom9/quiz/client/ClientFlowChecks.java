@@ -86,6 +86,11 @@ public final class ClientFlowChecks {
                 click("primary");waitFor("retake first question",5000,()->questionNumber()==1);
                 check(server.activeCount()==1,"Retake creates one active server attempt");
                 Timer activeTimer=edt(()->field("questionTimer",Timer.class));
+                // This test injects only the Client's terminal error frame. Mirror the
+                // real Server error path's abort first; a plain TCP close must retain
+                // a healthy resumable DEMO attempt and keep its student ID reserved.
+                edt(()->{field("connection",ClientConnection.class).send("CMD_ABANDON");return null;});
+                waitFor("synthetic database failure server cleanup",3000,()->server.activeCount()==0);
                 edt(()->{var receive=ClientWindow.class.getDeclaredMethod("receive",Message.class);receive.setAccessible(true);receive.invoke(window,Message.of("ERROR",0,"DATABASE_ERROR","Không thể ghi câu trả lời."));return null;});
                 check(screen("CONNECT")&&!bool("connected")&&value("connection")==null,
                         "A database error during an active exam closes TCP and returns to connection retry");

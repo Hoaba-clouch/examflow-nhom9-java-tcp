@@ -154,7 +154,24 @@ public final class ServerWindow extends JFrame {
         heading.add(Theme.label("Kết nối thí sinh, theo dõi tiến độ và ghi nhận từng kết quả.",13,Theme.MUTED,false));return heading;
     }
     private JComponent controls(){
-        RoundedPanel card=new RoundedPanel(Theme.CARD,22);controlsCard=card;card.setBorder(new EmptyBorder(14,20,12,20));
+        RoundedPanel card=new RoundedPanel(Theme.CARD,22){
+            @Override public Dimension getPreferredSize(){
+                Dimension size=super.getPreferredSize();
+                int available=getParent()!=null&&getParent().getWidth()>0?getParent().getWidth():getWidth();
+                Insets insets=getInsets();int rowWidth=Math.max(0,available-insets.left-insets.right);
+                int compactHeight=currentPage==1?110:122;
+                // A wrapped row needs its natural two-row height. Keep the established wide layout compact.
+                if(available>0&&rowWidth<ResponsiveControlLayout.STACK_THRESHOLD){
+                    Component row=controlBody==null?null:((BorderLayout)controlBody.getLayout()).getLayoutComponent(BorderLayout.NORTH);
+                    int rowHeight=0;if(row instanceof Container container)for(Component child:container.getComponents())rowHeight=Math.max(rowHeight,child.getPreferredSize().height);
+                    int gap=controlBody==null?0:((BorderLayout)controlBody.getLayout()).getVgap();
+                    size.height=Math.max(compactHeight,insets.top+insets.bottom+rowHeight*2+ResponsiveControlLayout.GAP+gap+inlineStatus.getPreferredSize().height);
+                }else size.height=compactHeight;
+                return size;
+            }
+            @Override public Dimension getMinimumSize(){return new Dimension(0,getPreferredSize().height);}
+            @Override public Dimension getMaximumSize(){return new Dimension(Integer.MAX_VALUE,getPreferredSize().height);}
+        };controlsCard=card;card.setBorder(new EmptyBorder(14,20,12,20));
         JPanel body=new JPanel(new BorderLayout(0,11));controlBody=body;body.setOpaque(false);
         JPanel row=new JPanel(new ResponsiveControlLayout());row.setOpaque(false);
         port.setPreferredSize(new Dimension(90,46));port.setDisabledTextColor(Theme.MUTED);mode.setPreferredSize(new Dimension(205,46));
@@ -164,7 +181,10 @@ public final class ServerWindow extends JFrame {
     }
     private static JPanel labeled(String text,JComponent input){JPanel p=new JPanel(new BorderLayout(0,7));p.setOpaque(false);JLabel label=Theme.label(text,10,Theme.MUTED,true);label.setLabelFor(input);p.add(label,BorderLayout.NORTH);p.add(input);return p;}
     private JComponent stats(){
-        JPanel row=new JPanel(new AdaptiveStatsLayout());statsRow=row;row.setOpaque(false);row.add(stat(countConnected,"Đang kết nối","Số Client hiện có",Theme.CARD));row.add(stat(countActive,"Đang làm bài",seconds+" giây cho mỗi câu",Theme.CARD));row.add(stat(countCompleted,"Đã hoàn thành","Trong lần chạy Server này",Theme.PEACH));row.setMaximumSize(new Dimension(Integer.MAX_VALUE,420));return row;
+        JPanel row=new JPanel(new AdaptiveStatsLayout()){
+            @Override public Dimension getMinimumSize(){return new Dimension(0,getPreferredSize().height);}
+            @Override public Dimension getMaximumSize(){return new Dimension(Integer.MAX_VALUE,getPreferredSize().height);}
+        };statsRow=row;row.setOpaque(false);row.add(stat(countConnected,"Đang kết nối","Số Client hiện có",Theme.CARD));row.add(stat(countActive,"Đang làm bài",seconds+" giây cho mỗi câu",Theme.CARD));row.add(stat(countCompleted,"Đã hoàn thành","Trong lần chạy Server này",Theme.PEACH));return row;
     }
     private static final class ResponsiveControlLayout implements LayoutManager {
         private static final int GAP=12,STACK_THRESHOLD=640;
@@ -208,15 +228,17 @@ public final class ServerWindow extends JFrame {
     }
     private static final class AdaptiveStatsLayout implements LayoutManager {
         private static final int GAP=14,STACK_THRESHOLD=580;
+        private int wideHeight=112;
+        void setCompact(boolean compact){wideHeight=compact?68:112;}
         public void addLayoutComponent(String name,Component component){}
         public void removeLayoutComponent(Component component){}
         public Dimension minimumLayoutSize(Container parent){return new Dimension(300,100);}
         public Dimension preferredLayoutSize(Container parent){
-            Component[] children=parent.getComponents();int width=parent.getWidth()>0?parent.getWidth():900;
+            Component[] children=parent.getComponents();int width=parent.getParent()!=null&&parent.getParent().getWidth()>0?parent.getParent().getWidth():parent.getWidth()>0?parent.getWidth():900;
             boolean stacked=width<STACK_THRESHOLD;int height=0,count=0;
-            for(Component child:children)if(child.isVisible()){int childHeight=child.getPreferredSize().height;height=stacked?height+childHeight:Math.max(height,childHeight);count++;}
+            for(Component child:children)if(child.isVisible()){int childHeight=Math.max(100,child.getPreferredSize().height);height=stacked?height+childHeight:Math.max(height,childHeight);count++;}
             if(stacked&&count>1)height+=GAP*(count-1);
-            return new Dimension(width,Math.max(100,height));
+            return new Dimension(width,stacked?height:wideHeight);
         }
         public void layoutContainer(Container parent){
             Component[] children=parent.getComponents();int width=parent.getWidth();boolean stacked=width<STACK_THRESHOLD;
@@ -359,8 +381,7 @@ public final class ServerWindow extends JFrame {
         // The results toolbar must leave complete result rows visible even at the supported minimum size.
         setGap(headingGap,compact?12:20);setGap(statsGap,compact?10:16);
         controlsCard.setBorder(new EmptyBorder(compact?11:18,20,compact?11:16,20));((BorderLayout)controlBody.getLayout()).setVgap(compact?8:11);
-        controlsCard.setMaximumSize(new Dimension(Integer.MAX_VALUE,compact?110:122));controlsCard.setMinimumSize(new Dimension(0,compact?110:122));
-        int height=compact?68:112;statsRow.setPreferredSize(new Dimension(900,height));statsRow.setMinimumSize(new Dimension(0,height));statsRow.setMaximumSize(new Dimension(Integer.MAX_VALUE,height));
+        ((AdaptiveStatsLayout)statsRow.getLayout()).setCompact(compact);statsRow.revalidate();
         sectionNote.setVisible(!compact);sectionGap.setVisible(!compact);workspaceHead.setBorder(new EmptyBorder(0,0,compact?8:15,0));workspaceCard.setBorder(new EmptyBorder(compact?12:18,20,compact?12:16,20));
         resultCount.setToolTipText(sectionNote.getText());getContentPane().revalidate();
     }

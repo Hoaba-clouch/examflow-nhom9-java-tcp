@@ -25,15 +25,43 @@ public final class ClientUpgradeChecks {
     public static void main(String[] args)throws Exception{
         edt(()->{Theme.install();Theme.setDark(false);Theme.reducedMotion=true;return null;});
         try{
+            if(List.of(args).contains("--heartbeat-only")){healthyHeartbeat();System.out.println("CLIENT HEARTBEAT CHECKS PASSED: "+passed+" (hidden test-owned Swing window + real TCP DEMO)");return;}
             if(List.of(args).contains("--handshake-only")){silentHandshakes();System.out.println("CLIENT HANDSHAKE CHECKS PASSED: "+passed+" (silent test TCP peer, accelerated Swing timeout)");return;}
             if(List.of(args).contains("--visual-only")){
                 try(ExamServer server=new ExamServer(0,true,30,s->{})){server.start();ClientWindow w=prepare(server.port());click(w,"primary");waitFor("visual exam",5000,()->question(w)!=null);
                     server.broadcast("Phòng thi lưu ý: kiểm tra phương án trước khi xác nhận. Chúc các bạn làm bài tốt!");waitFor("visual notice",5000,()->edt(()->!member(w,"notices",Map.class).isEmpty()));nativeEvidence(w);}
                 System.out.println("CLIENT UPGRADE VISUAL CAPTURES: actual TCP DEMO notice + native light/dark, no SQL");return;
             }
-            sameQuestionRecovery();offlineDeadlines();silentHandshakes();
+            healthyHeartbeat();sameQuestionRecovery();offlineDeadlines();silentHandshakes();
             System.out.println("CLIENT UPGRADE CHECKS PASSED: "+passed+" (real TCP DEMO + fault relay, native Swing; no SQL persistence)");
         }finally{edt(()->{for(ClientWindow w:windows)w.dispose();Theme.reducedMotion=false;return null;});}
+    }
+    private static void healthyHeartbeat()throws Exception{
+        try(ExamServer server=new ExamServer(0,true,30,s->{})){
+            server.start();ClientWindow w=prepare(server.port());
+            try{
+                waitFor("ready requests completed",5000,()->edt(()->member(w,"pending",Map.class).isEmpty()));
+                ClientConnection original=value(w,"connection",ClientConnection.class);
+                javax.swing.Timer heartbeat=value(w,"heartbeatTimer",javax.swing.Timer.class);
+                edt(()->{heartbeat.stop();return null;});
+                for(int i=0;i<2;i++){
+                    long stale=System.nanoTime()-TimeUnit.SECONDS.toNanos(19);
+                    edt(()->{
+                        set(w,"lastReceivedNanos",stale);
+                        for(var listener:heartbeat.getActionListeners())listener.actionPerformed(new java.awt.event.ActionEvent(heartbeat,0,"test-heartbeat"));
+                        check(member(w,"pending",Map.class).containsValue("HEARTBEAT"),"Window records its heartbeat request before asynchronous reply delivery");
+                        return null;
+                    });
+                    waitFor("PONG refresh and request cleanup",3000,()->edt(()->member(w,"lastReceivedNanos",Long.class)>stale
+                            &&!member(w,"pending",Map.class).containsValue("HEARTBEAT")));
+                    check(value(w,"connection",ClientConnection.class)==original&&value(w,"connected",Boolean.class)
+                                    &&!value(w,"reconnecting",Boolean.class),
+                            "Healthy PONG refreshes the window watchdog and clears pending heartbeat without reconnecting");
+                }
+            }finally{edt(()->{w.dispose();return null;});}
+            waitFor("heartbeat window cleanup",3000,()->server.connectedCount()==0);
+            check(server.activeCount()==0,"Idle heartbeat regression creates no exam attempt and closes its own connection");
+        }
     }
     private static void silentHandshakes()throws Exception{
         for(boolean resuming:List.of(false,true))try(ServerSocket silent=new ServerSocket(0,1,InetAddress.getLoopbackAddress())){

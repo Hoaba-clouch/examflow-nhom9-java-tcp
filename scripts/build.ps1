@@ -75,6 +75,8 @@ if ($Test) {
     if ($LASTEXITCODE -ne 0) { throw 'Native buffered server painting checks failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.ServerControlStyleChecks
     if ($LASTEXITCODE -ne 0) { throw 'Server table and source selector checks failed.' }
+    & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.ServerResponsiveChecks
+    if ($LASTEXITCODE -ne 0) { throw 'Server responsive layout checks failed.' }
     & java '-Dfile.encoding=UTF-8' -cp "$classes;$testClasses" vn.nhom9.quiz.tests.ModalChecks
     if ($LASTEXITCODE -ne 0) { throw 'Animated native modal checks failed.' }
 }

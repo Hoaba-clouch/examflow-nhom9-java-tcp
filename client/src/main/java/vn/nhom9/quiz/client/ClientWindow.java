@@ -14,10 +14,14 @@ import java.util.List;
 
 /** Native Swing Client. Only the application Server communicates with SQL Server. */
 public final class ClientWindow extends JFrame {
+    private static final int EXAM_COLUMNS_MIN_WIDTH=640;
     private enum Screen { CONNECT, DATABASE, STUDENT, EXAM, RESULT }
     private Screen screen=Screen.CONNECT;
     private final MotionPanel content=new MotionPanel(){
-        @Override public boolean getScrollableTracksViewportHeight(){return screen==Screen.EXAM||super.getScrollableTracksViewportHeight();}
+        @Override public boolean getScrollableTracksViewportHeight(){
+            // A stacked exam needs an outer scrollbar so its clock/progress remain reachable.
+            return (screen==Screen.EXAM&&getWidth()>=EXAM_COLUMNS_MIN_WIDTH)||super.getScrollableTracksViewportHeight();
+        }
     };
     private final JLabel connectionBadge=Theme.label("Chưa kết nối",12,Theme.MUTED,true);
     private final JLabel sidebarStatus=Theme.label("Sẵn sàng kết nối",12,Theme.MUTED,false);
@@ -573,7 +577,7 @@ public final class ClientWindow extends JFrame {
         public void removeLayoutComponent(Component component){}
         public Dimension minimumLayoutSize(Container parent){return new Dimension(320,200);}
         public Dimension preferredLayoutSize(Container parent){
-            int width=parent.getWidth()>0?parent.getWidth():920;int height=0,count=0;boolean stacked=width<780;
+            int width=parent.getWidth()>0?parent.getWidth():920;int height=0,count=0;boolean stacked=stacked(width);
             for(Component child:parent.getComponents())if(child.isVisible()){
                 int childHeight=child.getPreferredSize().height;
                 height=stacked?height+childHeight:Math.max(height,childHeight);count++;
@@ -582,21 +586,22 @@ public final class ClientWindow extends JFrame {
             return new Dimension(width,Math.max(stacked?0:390,height));
         }
         public void layoutContainer(Container parent){
-            int width=parent.getWidth(),contentWidth=Math.max(0,width-16);Component[] children=parent.getComponents();boolean stacked=width<780;
+            int width=parent.getWidth(),contentWidth=Math.max(0,width-16);Component[] children=parent.getComponents();boolean stacked=stacked(width);
             if(lastStacked==null||lastStacked!=stacked){lastStacked=stacked;SwingUtilities.invokeLater(parent::revalidate);}
             if(stacked){
                 int y=0;
                 for(Component child:children)if(child.isVisible()){
                     int height=Math.max(1,child.getPreferredSize().height);
-                    child.setBounds(0,y,contentWidth,height);y+=height+16;
+                    child.setBounds(0,y,width,height);y+=height+16;
                 }
                 return;
             }
             int left=(int)Math.round(contentWidth*fraction);
-            if(fraction>0.7)left=Math.min(left,Math.max(0,contentWidth-220));
+            if(fraction>0.7)left=Math.min(left,Math.max(0,contentWidth-232));
             if(children.length>0)children[0].setBounds(0,0,left,parent.getHeight());
             if(children.length>1)children[1].setBounds(left+16,0,contentWidth-left,parent.getHeight());
         }
+        private boolean stacked(int width){return width<(fraction>0.7?EXAM_COLUMNS_MIN_WIDTH:780);}
     }
     public void finishAnimations(){if(examQuestion!=null)examQuestion.finish();MotionPanel.finishAll(getContentPane());navigation.finish();}
     /** Replays appearance only; socket, candidate and authoritative exam deadline are untouched. */

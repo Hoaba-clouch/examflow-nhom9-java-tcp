@@ -65,8 +65,8 @@ public final class ClientConnection implements AutoCloseable {
     private void readLoop(DataInputStream input){
         try{while(!closed){
             Message message=Wire.read(input);lastReadNanos=System.nanoTime();heartbeatOutstanding.set(false);
-            // Keep connection-health traffic inside the transport layer.
-            if(message.type().equals("OK")&&message.fields().size()==1&&message.field(0).equals("PONG"))continue;
+            // The window also tracks liveness and clears request IDs on PONG.
+            // Deliver complete heartbeat frames through the same ordered EDT callback.
             SwingUtilities.invokeLater(()->{if(!callbacksClosed)onMessage.accept(message);});
         }}
         catch(Exception error){failure(error);}
